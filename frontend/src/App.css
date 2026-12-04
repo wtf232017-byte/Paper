@@ -1,0 +1,68 @@
+:root {
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #202c30;
+  background: #f4f6f5;
+}
+
+body { margin: 0; }
+
+main {
+  max-width: 68rem;
+  margin: clamp(2rem, 7vw, 6rem) auto;
+  padding: 0 clamp(1rem, 4vw, 3rem);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 2px solid #285653;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+button {
+  background: #285653;
+  color: white;
+  font: inherit;
+  border: 0;
+  border-radius: 0.35rem;
+  padding: 0.7rem 1.1rem;
+  cursor: pointer;
+}
+
+button:hover:enabled { background: #193e3b; }
+button:disabled { opacity: 0.65; cursor: wait; }
+button:focus-visible { outline: 3px solid #346c9e; outline-offset: 3px; }
+
+.papers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+article {
+  background: white;
+  border: 1px solid #c9d4d2;
+  border-radius: 0.4rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.citation { margin: 0; color: #285653; font-weight: 600; }
+h2 { margin: 0.8rem 0 1.3rem; font: 600 1.6rem/1.25 Georgia, serif; }
+.summary { margin: 0; line-height: 1.8; }
+.error {
+  padding: 1rem;
+  border: 1px solid #b73636;
+  background: #fff0f0;
+  color: #922626;
+}
