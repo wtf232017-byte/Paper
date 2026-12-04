@@ -65,4 +65,46 @@ h2 { margin: 0.8rem 0 1.3rem; font: 600 1.6rem/1.25 Georgia, serif; }
   border: 1px solid #b73636;
   background: #fff0f0;
   color: #922626;
+  overflow-wrap: anywhere;
 }
+
+.workspace-bar { margin-bottom: 2rem; }
+.toolbar, .actions, .form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.toolbar label { flex: 1 1 18rem; }
+label { display: grid; gap: 0.4rem; min-width: 0; font-weight: 600; }
+select, input, textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.65rem;
+  border: 1px solid #899d99;
+  border-radius: 0.35rem;
+  color: inherit;
+  background: white;
+  font: inherit;
+  font-weight: 400;
+}
+textarea { resize: vertical; }
+form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border: 1px solid #c9d4d2;
+  border-radius: 0.4rem;
+  background: white;
+}
+form button { justify-self: start; }
+.form-row label { flex: 1 1 10rem; }
+.secondary, .delete { background: white; color: #285653; border: 1px solid #899d99; }
+.secondary:hover:enabled { background: #e8efed; }
+.delete { color: #922626; border-color: #c99595; }
+.delete:hover:enabled { background: #fff0f0; }
+.description { margin: 0.6rem 0 0; line-height: 1.6; }
+.paper-form, .actions, .claims { margin-top: 1rem; }
+.papers { align-items: start; }
+article { min-width: 0; overflow-wrap: anywhere; }
+.claims { border-top: 1px solid #c9d4d2; }
+.claims dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1rem; line-height: 1.65; }
+.claims dt { color: #285653; font-weight: 600; }
+.claims dd { margin: 0; }
+.error button { margin: 0.5rem; }

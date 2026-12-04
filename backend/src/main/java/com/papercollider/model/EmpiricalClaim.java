@@ -1,0 +1,85 @@
+package com.papercollider.model;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+
+@TableName("empirical_claims")
+public class EmpiricalClaim {
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private Long workspaceId;
+    private Long paperId;
+    private String metric;
+    private String effectText;
+    private String direction;
+    private String scopeTags;
+
+    public EmpiricalClaim() {
+    }
+
+    public EmpiricalClaim(Long workspaceId, Long paperId, String metric, String effectText, String direction, String scopeTags) {
+        this.workspaceId = workspaceId;
+        this.paperId = paperId;
+        this.metric = metric;
+        this.effectText = effectText;
+        this.direction = direction;
+        this.scopeTags = scopeTags;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
+    }
+
+    public Long getPaperId() {
+        return paperId;
+    }
+
+    public void setPaperId(Long paperId) {
+        this.paperId = paperId;
+    }
+
+    public String getMetric() {
+        return metric;
+    }
+
+    public void setMetric(String metric) {
+        this.metric = metric;
+    }
+
+    public String getEffectText() {
+        return effectText;
+    }
+
+    public void setEffectText(String effectText) {
+        this.effectText = effectText;
+    }
+
+    public String getDirection() {
+        return direction;
+    }
+
+    public void setDirection(String direction) {
+        this.direction = direction;
+    }
+
+    public String getScopeTags() {
+        return scopeTags;
+    }
+
+    public void setScopeTags(String scopeTags) {
+        this.scopeTags = scopeTags;
+    }
+}
