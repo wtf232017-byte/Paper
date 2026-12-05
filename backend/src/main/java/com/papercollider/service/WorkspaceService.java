@@ -1,6 +1,7 @@
 package com.papercollider.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.papercollider.dto.TensionSummary;
 import com.papercollider.mapper.EmpiricalClaimMapper;
 import com.papercollider.mapper.PaperMapper;
 import com.papercollider.mapper.WorkspaceMapper;
@@ -15,18 +16,26 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class WorkspaceService implements ApplicationRunner {
     private final WorkspaceMapper workspaces;
     private final PaperMapper papers;
     private final EmpiricalClaimMapper claims;
+    private final ComparisonService comparison;
 
-    public WorkspaceService(WorkspaceMapper workspaces, PaperMapper papers, EmpiricalClaimMapper claims) {
+    public WorkspaceService(WorkspaceMapper workspaces, PaperMapper papers, EmpiricalClaimMapper claims,
+                            ComparisonService comparison) {
         this.workspaces = workspaces;
         this.papers = papers;
         this.claims = claims;
+        this.comparison = comparison;
     }
 
     @Override
@@ -42,6 +51,41 @@ public class WorkspaceService implements ApplicationRunner {
 
     public List<Workspace> list() {
         return workspaces.selectList(new QueryWrapper<Workspace>().orderByAsc("id"));
+    }
+
+    @Transactional(readOnly = true)
+    public TensionSummary tensions(long workspaceId) {
+        if (workspaces.selectById(workspaceId) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "课题不存在");
+        }
+        Map<Long, Paper> papersById = new HashMap<>();
+        for (Paper paper : papers.selectList(new QueryWrapper<Paper>().eq("workspace_id", workspaceId))) {
+            papersById.put(paper.getId(), paper);
+        }
+        List<EmpiricalClaim> rows = claims.selectList(new QueryWrapper<EmpiricalClaim>()
+                .eq("workspace_id", workspaceId).orderByAsc("id"));
+        List<TensionSummary.Claim> details = new ArrayList<>();
+        Set<String> tags = new LinkedHashSet<>();
+        for (EmpiricalClaim row : rows) {
+            TensionSummary.Claim detail = TensionSummary.Claim.from(row, papersById.get(row.getPaperId()));
+            details.add(detail);
+            tags.addAll(detail.scopeList());
+        }
+
+        List<TensionSummary.Pair> pairs = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            for (int j = i + 1; j < rows.size(); j++) {
+                EmpiricalClaim a = rows.get(i);
+                EmpiricalClaim b = rows.get(j);
+                if (a.getPaperId().equals(b.getPaperId())) {
+                    continue;
+                }
+                ComparisonService.Result result = comparison.compare(a, b);
+                pairs.add(new TensionSummary.Pair(details.get(i), details.get(j),
+                        result.type(), result.reason(), result.scopeDiffers()));
+            }
+        }
+        return new TensionSummary(workspaceId, details, List.copyOf(tags), pairs);
     }
 
     public Workspace create(String name, String description) {
@@ -80,5 +124,7 @@ public class WorkspaceService implements ApplicationRunner {
                 "55.8% faster（平均耗时缩短 55.8%）", "DECREASE", "标准化新任务,陌生代码库"));
         claims.insert(new EmpiricalClaim(workspaceId, metr.getId(), "任务完成耗时",
                 "19% longer completion time（完成耗时增加 19%）", "INCREASE", "自有高熟悉度仓库,资深开源开发者"));
+        claims.insert(new EmpiricalClaim(workspaceId, metr.getId(), "主观感知速度",
+                "开发者主观自评加速约 20%（perceived ~20% speedup）", "INCREASE", "自有高熟悉度仓库,资深开源开发者"));
     }
 }

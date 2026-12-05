@@ -1,14 +1,26 @@
-import { useEffect, useState } from 'react'
-import { deletePaper, getClaims, getPapers } from './api/paperApi'
+import { useEffect, useState, type FormEvent } from 'react'
+import { addClaim, deletePaper, getClaims, getPapers } from './api/paperApi'
+import { getAnalysis } from './api/comparisonApi'
 import { errorMessage } from './api/request'
+import ComparisonPanel from './components/ComparisonPanel'
+import ScopeLensBar from './components/ScopeLensBar'
 import PaperForm from './components/PaperForm'
 import WorkspaceBar from './components/WorkspaceBar'
 import type { Paper } from './types/paper'
+import type { Analysis } from './types/comparison'
 import type { EmpiricalClaim, Workspace } from './types/workspace'
 import './App.css'
 
-function PaperCard({ paper, onDeleted }: { paper: Paper; onDeleted: () => void }) {
+interface PaperCardProps {
+  paper: Paper
+  matchingIds: Set<number> | null
+  onDeleted: () => void
+  onClaimAdded: () => void
+}
+
+function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded }: PaperCardProps) {
   const [claims, setClaims] = useState<EmpiricalClaim[] | null>(null)
+  const [addingClaim, setAddingClaim] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -41,25 +53,59 @@ function PaperCard({ paper, onDeleted }: { paper: Paper; onDeleted: () => void }
     }
   }
 
+  async function submitClaim(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      const created = await addClaim(paper.id, {
+        metric: String(fields.get('metric')),
+        effectText: String(fields.get('effectText')),
+        direction: String(fields.get('direction')),
+        scopeTags: String(fields.get('scopeTags')),
+      })
+      setClaims(list => list === null ? null : [...list, created])
+      setAddingClaim(false)
+      onClaimAdded()
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <article>
       <p className="citation">{paper.authors} · {paper.year}</p>
-      <h2>{paper.title}</h2>
+      <h3>{paper.title}</h3>
       <p className="summary">{paper.summary}</p>
       <div className="actions">
         <button className="secondary" disabled={busy} aria-expanded={claims !== null} onClick={toggleClaims}>
           {claims === null ? '查看主张' : '收起主张'}
         </button>
+        <button className="secondary" disabled={busy} aria-expanded={addingClaim} onClick={() => setAddingClaim(!addingClaim)}>新增主张</button>
         <button className="delete" disabled={busy} onClick={remove}>删除</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {addingClaim && (
+        <form onSubmit={submitClaim}>
+          <label>测量指标<input name="metric" /></label>
+          <label>原始效应文本<textarea name="effectText" rows={2} /></label>
+          <label>方向<select name="direction" defaultValue="UNKNOWN">
+            {['INCREASE', 'DECREASE', 'NO_CHANGE', 'UNKNOWN'].map(value => <option key={value}>{value}</option>)}
+          </select></label>
+          <label>实验条件（逗号分隔）<input name="scopeTags" /></label>
+          <button disabled={busy}>保存主张</button>
+        </form>
+      )}
       {claims !== null && (
         <section className="claims" aria-label="关联研究主张">
           {claims.length === 0 && <p>暂无关联主张</p>}
           {claims.map(claim => (
-            <dl key={claim.id}>
-              <dt>指标</dt><dd>{claim.metric}</dd>
-              <dt>原始效应</dt><dd>{claim.effectText}</dd>
+            <dl key={claim.id} className={matchingIds && !matchingIds.has(claim.id) ? 'faded' : undefined}>
+              <dt>指标</dt><dd>{claim.metric || '未提供'}</dd>
+              <dt>原始效应</dt><dd>{claim.effectText || '未提供'}</dd>
               <dt>方向</dt><dd>{claim.direction}</dd>
               <dt>条件</dt><dd>{claim.scopeTags || '未提供'}</dd>
             </dl>
@@ -75,12 +121,42 @@ function WorkspacePapers({ workspace }: { workspace: Workspace }) {
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [analysisError, setAnalysisError] = useState('')
+  const [analysisRevision, setAnalysisRevision] = useState(0)
+  const [selectedScopes, setSelectedScopes] = useState<string[]>([])
+
+  function refreshAnalysis() {
+    setAnalysisError('')
+    setAnalysisRevision(value => value + 1)
+  }
 
   function refresh() {
     setLoading(true)
     setError('')
     setRevision(value => value + 1)
+    refreshAnalysis()
   }
+
+  useEffect(() => {
+    let current = true
+    getAnalysis(workspace.id).then(result => {
+      if (current) {
+        setAnalysis(result)
+        setSelectedScopes(scopes => scopes.filter(tag => result.availableScopeTags.includes(tag)))
+      }
+    }).catch(cause => {
+      if (current) {
+        setAnalysis(null)
+        setAnalysisError(errorMessage(cause))
+      }
+    })
+    return () => { current = false }
+  }, [workspace.id, analysisRevision])
+
+  const matchingIds = new Set(analysis?.claims
+    .filter(claim => selectedScopes.every(tag => claim.scopeList.includes(tag)))
+    .map(claim => claim.id))
 
   useEffect(() => {
     // 切换课题或再次刷新后，忽略旧请求的结果。
@@ -107,12 +183,20 @@ function WorkspacePapers({ workspace }: { workspace: Workspace }) {
         </div>
         <button className="secondary" onClick={refresh} disabled={loading}>刷新论文列表</button>
       </header>
+      {analysisError && <p className="error" role="alert">诊断加载失败（{analysisError}） <button className="secondary" onClick={refreshAnalysis}>重新加载诊断</button></p>}
+      {!analysis && !analysisError && <p role="status">正在加载分歧诊断...</p>}
+      {analysis && <>
+        <ScopeLensBar tags={analysis.availableScopeTags} selectedScopes={selectedScopes} onChange={setSelectedScopes} />
+        <ComparisonPanel analysis={analysis} matchingIds={matchingIds} filtering={selectedScopes.length > 0} />
+      </>}
+      <h2>课题论文</h2>
       <PaperForm workspaceId={workspace.id} onCreated={refresh} />
       {loading && <p role="status">正在加载论文列表...</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {!loading && !error && (papers.length === 0 ? <p>当前课题暂无论文</p> : (
         <div className="papers" aria-label="论文列表">
-          {papers.map(paper => <PaperCard key={paper.id} paper={paper} onDeleted={refresh} />)}
+          {papers.map(paper => <PaperCard key={paper.id} paper={paper} onDeleted={refresh}
+            matchingIds={analysis && selectedScopes.length ? matchingIds : null} onClaimAdded={refreshAnalysis} />)}
         </div>
       ))}
     </section>

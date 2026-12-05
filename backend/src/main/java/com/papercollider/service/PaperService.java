@@ -5,6 +5,7 @@ import com.papercollider.mapper.EmpiricalClaimMapper;
 import com.papercollider.mapper.PaperMapper;
 import com.papercollider.mapper.WorkspaceMapper;
 import com.papercollider.model.EmpiricalClaim;
+import com.papercollider.model.Direction;
 import com.papercollider.model.Paper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -61,5 +62,19 @@ public class PaperService {
 
     public List<EmpiricalClaim> listClaims(long paperId) {
         return claims.selectList(new QueryWrapper<EmpiricalClaim>().eq("paper_id", paperId).orderByAsc("id"));
+    }
+
+    @Transactional
+    public EmpiricalClaim addClaim(long paperId, EmpiricalClaim input) {
+        Paper paper = papers.selectById(paperId);
+        if (paper == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "论文不存在");
+        }
+        EmpiricalClaim claim = new EmpiricalClaim(paper.getWorkspaceId(), paperId,
+                StringUtils.hasText(input.getMetric()) ? input.getMetric() : "",
+                StringUtils.hasText(input.getEffectText()) ? input.getEffectText() : "",
+                Direction.parse(input.getDirection()).name(), input.getScopeTags());
+        claims.insert(claim);
+        return claim;
     }
 }

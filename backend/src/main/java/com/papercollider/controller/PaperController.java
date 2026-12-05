@@ -37,4 +37,9 @@ public class PaperController {
     public List<EmpiricalClaim> listClaims(@PathVariable long id) {
         return service.listClaims(id);
     }
+
+    @PostMapping("/{id}/claims")
+    public EmpiricalClaim addClaim(@PathVariable long id, @RequestBody EmpiricalClaim input) {
+        return service.addClaim(id, input);
+    }
 }

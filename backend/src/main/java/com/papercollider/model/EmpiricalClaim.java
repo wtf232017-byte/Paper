@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
+import java.util.Arrays;
+import java.util.List;
+
 @TableName("empirical_claims")
 public class EmpiricalClaim {
     @TableId(type = IdType.AUTO)
@@ -77,6 +80,17 @@ public class EmpiricalClaim {
 
     public String getScopeTags() {
         return scopeTags;
+    }
+
+    public List<String> scopeList() {
+        if (scopeTags == null) {
+            return List.of();
+        }
+        return Arrays.stream(scopeTags.split("[,，]"))
+                .map(String::strip)
+                .filter(tag -> !tag.isEmpty())
+                .distinct()
+                .toList();
     }
 
     public void setScopeTags(String scopeTags) {

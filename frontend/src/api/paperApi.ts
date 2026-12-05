@@ -25,3 +25,12 @@ export async function getClaims(id: number): Promise<EmpiricalClaim[]> {
   const response = await request(`/papers/${id}/claims`)
   return response.json()
 }
+
+export async function addClaim(id: number, claim: Pick<EmpiricalClaim, 'metric' | 'effectText' | 'direction' | 'scopeTags'>): Promise<EmpiricalClaim> {
+  const response = await request(`/papers/${id}/claims`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(claim),
+  })
+  return response.json()
+}
