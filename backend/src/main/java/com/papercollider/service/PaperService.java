@@ -25,14 +25,16 @@ public class PaperService {
     private final EmpiricalClaimMapper claims;
     private final EvidenceSpanMapper spans;
     private final PaperPdfService pdfs;
+    private final GraphService graph;
 
     public PaperService(PaperMapper papers, WorkspaceMapper workspaces, EmpiricalClaimMapper claims,
-                        EvidenceSpanMapper spans, PaperPdfService pdfs) {
+                        EvidenceSpanMapper spans, PaperPdfService pdfs, GraphService graph) {
         this.papers = papers;
         this.workspaces = workspaces;
         this.claims = claims;
         this.spans = spans;
         this.pdfs = pdfs;
+        this.graph = graph;
     }
 
     public List<Paper> list(Long workspaceId) {
@@ -91,7 +93,9 @@ public class PaperService {
             }
             claim.setEvidenceSpanId(span.getId());
         }
+        graph.assignNodes(claim, input.getSourceNodeId(), input.getTargetNodeId());
         claims.insert(claim);
+        graph.recomputeTensions(paper.getWorkspaceId());
         return claim;
     }
 }

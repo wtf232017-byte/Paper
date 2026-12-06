@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
   color: #111111;
   background: #f6f6f6;
@@ -165,6 +166,48 @@ article { overflow-wrap: anywhere; }
 .spans ul { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; }
 .span-link { width: 100%; border-radius: 0; border-bottom: 1px solid var(--line); background: white; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
 .span-link:hover:enabled { background: #f6f6f6; }
+.graph-section { margin-top: 1rem; overflow: hidden; }
+.graph-section > .section-heading { padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+.graph-section .section-heading .hint { margin: 0; font-variant-numeric: tabular-nums; }
+.graph-section > .hint { padding-inline: 1.25rem; }
+.graph-canvas { height: 380px; position: relative; }
+.graph-empty { position: absolute; inset: 42% 0 auto; z-index: 1; text-align: center; color: var(--muted); pointer-events: none; }
+.graph-canvas .react-flow {
+  color-scheme: light;
+  --xy-background-color: #fafafa;
+  --xy-node-color: #111111;
+  --xy-node-border-selected: 2px solid #111;
+  --xy-node-boxshadow-selected: 0 0 0 1px #111;
+  --xy-selection-background-color: #1111110a;
+  --xy-selection-border: 1px solid #333;
+}
+.graph-canvas .react-flow__node { width: 180px; padding: 12px; color: #111111; background: white; border: 1px solid #bdbdbd; text-align: left; }
+.graph-canvas .react-flow__node.selected { border-color: #111; outline: 2px solid #111; }
+.variable-card { display: grid; justify-items: start; gap: 4px; }
+.variable-card > span, .variable-card small { font-size: 11px; }
+.variable-card > span { color: #666; }
+.variable-card strong { font-size: 15px; color: #111111; }
+.variable-card small { padding: 1px 5px; color: #111111; background: #f6f6f6; border: 1px solid #888; border-radius: 3px; filter: grayscale(1); }
+.graph-canvas .react-flow__handle { background: #333; }
+.graph-canvas .claim-edge { cursor: pointer; }
+.graph-canvas .muted-edge { opacity: 0.47; }
+.graph-canvas .react-flow__edge-textbg { fill: #ffffff; fill-opacity: 0.94; stroke: #e0e0e0; stroke-width: 1; }
+.graph-canvas .react-flow__edge-text { font-size: 12px; fill: #111111; }
+.graph-canvas .selected .react-flow__edge-text { font-weight: 700; }
+.graph-canvas .react-flow__edge-textwrapper { pointer-events: all; }
+.graph-canvas .react-flow__controls-button { padding: 5px; color: #111; background: white; border-radius: 0; }
+.graph-canvas .react-flow__controls-button:hover:enabled { background: #eee; }
+.curation { margin-top: .5rem; padding: 1rem 1.25rem; }
+.curation fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.curation details, .claim-select { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
+.curation summary { cursor: pointer; font-weight: 600; }
+.curation h3 { font-family: inherit; font-size: 1rem; margin: 0; }
+.curation form .hint { margin: 0; }
+.claim-option { display: flex; align-items: flex-start; font-weight: 400; gap: .7rem; }
+.claim-option input { width: 1rem; margin-top: .35rem; accent-color: #111; flex-shrink: 0; }
+.claim-option small, .audit small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.audit ol { padding-left: 1.5rem; margin-bottom: 0; }
+.audit li + li { margin-top: .6rem; }
 @media (max-width: 55rem) {
   .workbench { grid-template-columns: minmax(0, 1fr); }
   .reader { position: static; }

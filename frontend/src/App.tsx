@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { addClaim, deletePaper, getClaims, getPapers, getSpans } from './api/paperApi'
-import { getAnalysis } from './api/comparisonApi'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { addClaim, deletePaper, getPapers, getSpans } from './api/paperApi'
+import { getGraph } from './api/graphApi'
 import { errorMessage } from './api/request'
 import ComparisonPanel from './components/ComparisonPanel'
+import CurationToolbar from './components/CurationToolbar'
 import ScopeLensBar from './components/ScopeLensBar'
 import PaperForm from './components/PaperForm'
 import WorkspaceBar from './components/WorkspaceBar'
@@ -10,21 +11,23 @@ import EvidenceLink from './components/EvidenceLink'
 import PdfUploadButton from './components/PdfUploadButton'
 import PdfViewer from './components/PdfViewer'
 import type { EvidenceSpan, Paper, ReadingTarget } from './types/paper'
-import type { Analysis, ComparisonClaim } from './types/comparison'
-import type { EmpiricalClaim, Workspace } from './types/workspace'
+import type { GraphEdge, GraphSelection, GraphState } from './types/graph'
+import type { Workspace } from './types/workspace'
 import './App.css'
+
+const GraphCanvas = lazy(() => import('./components/GraphCanvas'))
 
 interface PaperCardProps {
   paper: Paper
   matchingIds: Set<number> | null
   onDeleted: () => void
   onClaimAdded: () => void
-  analysisClaims: Map<number, ComparisonClaim>
+  claims?: GraphEdge[]
   onRead: (target: ReadingTarget) => void
 }
 
-function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims, onRead }: PaperCardProps) {
-  const [claims, setClaims] = useState<EmpiricalClaim[] | null>(null)
+function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, claims, onRead }: PaperCardProps) {
+  const [showClaims, setShowClaims] = useState(false)
   const [addingClaim, setAddingClaim] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -39,22 +42,6 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims
     setError('')
     try {
       setSpans(await getSpans(paper.id))
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function toggleClaims() {
-    if (claims !== null) {
-      setClaims(null)
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      setClaims(await getClaims(paper.id))
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -81,13 +68,12 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims
     setBusy(true)
     setError('')
     try {
-      const created = await addClaim(paper.id, {
+      await addClaim(paper.id, {
         metric: String(fields.get('metric')),
         effectText: String(fields.get('effectText')),
         direction: String(fields.get('direction')),
         scopeTags: String(fields.get('scopeTags')),
       })
-      setClaims(list => list === null ? null : [...list, created])
       setAddingClaim(false)
       onClaimAdded()
     } catch (cause) {
@@ -103,8 +89,8 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims
       <h3>{paper.title}</h3>
       <p className="summary">{paper.summary}</p>
       <div className="actions">
-        <button className="secondary" disabled={busy} aria-expanded={claims !== null} onClick={toggleClaims}>
-          {claims === null ? '查看主张' : '收起主张'}
+        <button className="secondary" disabled={busy || !claims} aria-expanded={showClaims} onClick={() => setShowClaims(!showClaims)}>
+          {showClaims ? '收起主张' : '查看主张'}
         </button>
         <button className="secondary" disabled={busy} aria-expanded={addingClaim} onClick={() => setAddingClaim(!addingClaim)}>新增主张</button>
         {paper.hasPdf && <button className="secondary" disabled={busy} aria-expanded={spans !== null} onClick={toggleSpans}>
@@ -124,7 +110,7 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims
           <button disabled={busy}>保存主张</button>
         </form>
       )}
-      {claims !== null && (
+      {showClaims && claims && (
         <section className="claims" aria-label="关联研究主张">
           {claims.length === 0 && <p>暂无关联主张</p>}
           {claims.map(claim => (
@@ -133,7 +119,7 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims
               <dt>原始效应</dt><dd>{claim.effectText || '未提供'}</dd>
               <dt>方向</dt><dd>{claim.direction}</dd>
               <dt>条件</dt><dd>{claim.scopeTags || '未提供'}</dd>
-              <dt>原文</dt><dd><EvidenceLink claim={analysisClaims.get(claim.id)} onRead={onRead} /></dd>
+              <dt>原文</dt><dd><EvidenceLink claim={claim} onRead={onRead} /></dd>
             </dl>
           ))}
         </section>
@@ -156,50 +142,64 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims
 
 function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
   workspace: Workspace
-  onRead: (target: ReadingTarget) => void
+  onRead: (target: ReadingTarget | null) => void
   onPaperDeleted: (id: number) => void
 }) {
   const [papers, setPapers] = useState<Paper[]>([])
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [analysis, setAnalysis] = useState<Analysis | null>(null)
-  const [analysisError, setAnalysisError] = useState('')
-  const [analysisRevision, setAnalysisRevision] = useState(0)
+  const [graph, setGraph] = useState<GraphState | null>(null)
+  const [graphError, setGraphError] = useState('')
+  const [selection, setSelection] = useState<GraphSelection>(null)
+  const graphRequest = useRef(0)
   const [selectedScopes, setSelectedScopes] = useState<string[]>([])
 
-  function refreshAnalysis() {
-    setAnalysisError('')
-    setAnalysisRevision(value => value + 1)
-  }
+  const acceptGraph = useCallback((next: GraphState) => {
+    graphRequest.current++
+    setGraphError('')
+    setGraph(next)
+    setSelectedScopes(tags => tags.filter(tag => next.availableScopeTags.includes(tag)))
+    setSelection(picked => {
+      if (picked?.kind === 'node' && !next.nodes.some(n => n.id === picked.id)) return null
+      if (picked?.kind === 'edge' && !next.edges.some(e => e.claimId === picked.id)) return null
+      return picked
+    })
+  }, [])
+
+  const refreshGraph = useCallback(async () => {
+    const request = ++graphRequest.current
+    setGraphError('')
+    try {
+      const next = await getGraph(workspace.id)
+      if (request === graphRequest.current) acceptGraph(next)
+    } catch (cause) {
+      if (request === graphRequest.current) setGraphError(errorMessage(cause))
+    }
+  }, [workspace.id, acceptGraph])
 
   function refresh() {
     setLoading(true)
     setError('')
     setRevision(value => value + 1)
-    refreshAnalysis()
+    void refreshGraph()
   }
 
   useEffect(() => {
-    let current = true
-    getAnalysis(workspace.id).then(result => {
-      if (current) {
-        setAnalysis(result)
-        setSelectedScopes(scopes => scopes.filter(tag => result.availableScopeTags.includes(tag)))
-      }
-    }).catch(cause => {
-      if (current) {
-        setAnalysis(null)
-        setAnalysisError(errorMessage(cause))
-      }
-    })
-    return () => { current = false }
-  }, [workspace.id, analysisRevision])
+    void refreshGraph()
+    return () => { graphRequest.current++ }
+  }, [refreshGraph])
 
-  const matchingIds = new Set(analysis?.claims
+  const matchingIds = new Set(graph?.edges
     .filter(claim => selectedScopes.every(tag => claim.scopeList.includes(tag)))
-    .map(claim => claim.id))
-  const analysisClaims = new Map(analysis?.claims.map(claim => [claim.id, claim]))
+    .map(claim => claim.claimId))
+
+  function readEdge(edge: GraphEdge) {
+    setSelection({ kind: 'edge', id: edge.claimId })
+    onRead(edge.paperHasPdf && edge.evidencePageNumber && edge.evidenceBboxes?.length ? {
+      paperId: edge.paperId, title: edge.paperTitle, pageNumber: edge.evidencePageNumber, bboxes: edge.evidenceBboxes,
+    } : null)
+  }
 
   useEffect(() => {
     // 切换课题或再次刷新后，忽略旧请求的结果。
@@ -226,11 +226,15 @@ function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
         </div>
         <button className="secondary" onClick={refresh} disabled={loading}>刷新论文列表</button>
       </header>
-      {analysisError && <p className="error" role="alert">诊断加载失败（{analysisError}） <button className="secondary" onClick={refreshAnalysis}>重新加载诊断</button></p>}
-      {!analysis && !analysisError && <p role="status">正在加载分歧诊断...</p>}
-      {analysis && <>
-        <ScopeLensBar tags={analysis.availableScopeTags} selectedScopes={selectedScopes} onChange={setSelectedScopes} />
-        <ComparisonPanel analysis={analysis} matchingIds={matchingIds} filtering={selectedScopes.length > 0} onRead={onRead} />
+      {graphError && <p className="error" role="alert">图谱加载失败（{graphError}） <button className="secondary" onClick={refreshGraph}>重新加载图谱</button></p>}
+      {!graph && !graphError && <p role="status">正在加载关系图谱...</p>}
+      {graph && <>
+        <ScopeLensBar tags={graph.availableScopeTags} selectedScopes={selectedScopes} onChange={setSelectedScopes} />
+        <Suspense fallback={<p role="status">正在加载关系画布...</p>}>
+          <GraphCanvas graph={graph} matchingIds={matchingIds} selection={selection} onSelect={setSelection} onReadEdge={readEdge} />
+        </Suspense>
+        <CurationToolbar graph={graph} selection={selection} onSelect={setSelection} onCommit={acceptGraph} />
+        <ComparisonPanel analysis={{ ...graph, claims: graph.edges }} matchingIds={matchingIds} filtering={selectedScopes.length > 0} onRead={onRead} />
       </>}
       <h2>课题论文</h2>
       <div className="paper-entry">
@@ -242,8 +246,8 @@ function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
       {!loading && !error && (papers.length === 0 ? <p>当前课题暂无论文</p> : (
         <div className="papers" aria-label="论文列表">
           {papers.map(paper => <PaperCard key={paper.id} paper={paper} onDeleted={() => { onPaperDeleted(paper.id); refresh() }}
-            analysisClaims={analysisClaims} onRead={onRead}
-            matchingIds={analysis && selectedScopes.length ? matchingIds : null} onClaimAdded={refreshAnalysis} />)}
+            claims={graph?.edges.filter(edge => edge.paperId === paper.id)} onRead={onRead}
+            matchingIds={selectedScopes.length ? matchingIds : null} onClaimAdded={refreshGraph} />)}
         </div>
       ))}
     </section>
@@ -262,7 +266,7 @@ export default function App() {
           setWorkspace(next)
         }} onReset={() => { setTarget(null); setResetCount(n => n + 1) }} />
         {workspace && <WorkspacePapers key={`${workspace.id}-${resetCount}`} workspace={workspace}
-          onRead={selection => setTarget({ ...selection })}
+          onRead={setTarget}
           onPaperDeleted={id => setTarget(current => current?.paperId === id ? null : current)} />}
       </div>
       <PdfViewer target={target} />

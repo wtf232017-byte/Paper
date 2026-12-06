@@ -33,5 +33,11 @@ public class PdfSchemaMigration implements ApplicationRunner {
         if (!claims.contains("evidence_span_id")) {
             jdbc.execute("ALTER TABLE empirical_claims ADD COLUMN evidence_span_id INTEGER REFERENCES evidence_spans(id)");
         }
+        if (!claims.contains("source_node_id")) {
+            jdbc.execute("ALTER TABLE empirical_claims ADD COLUMN source_node_id INTEGER REFERENCES variable_nodes(id)");
+        }
+        if (!claims.contains("target_node_id")) {
+            jdbc.execute("ALTER TABLE empirical_claims ADD COLUMN target_node_id INTEGER REFERENCES variable_nodes(id)");
+        }
     }
 }

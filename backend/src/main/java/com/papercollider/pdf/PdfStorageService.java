@@ -1,6 +1,7 @@
 package com.papercollider.pdf;
 
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -14,7 +15,11 @@ import java.util.UUID;
 
 @Service
 public class PdfStorageService {
-    private final Path uploads = Path.of("uploads").toAbsolutePath().normalize();
+    private final Path uploads;
+
+    public PdfStorageService(@Value("${papercollider.upload-dir:uploads}") String directory) throws IOException {
+        uploads = Files.createDirectories(Path.of(directory).toAbsolutePath().normalize());
+    }
 
     public String save(byte[] bytes) {
         if (bytes.length < 5 || bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D'

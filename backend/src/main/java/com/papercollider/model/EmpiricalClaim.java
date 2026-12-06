@@ -18,6 +18,13 @@ public class EmpiricalClaim {
     private String direction;
     private String scopeTags;
     private Long evidenceSpanId;
+    private Long sourceNodeId;
+    private Long targetNodeId;
+
+    public Long getSourceNodeId() { return sourceNodeId; }
+    public void setSourceNodeId(Long sourceNodeId) { this.sourceNodeId = sourceNodeId; }
+    public Long getTargetNodeId() { return targetNodeId; }
+    public void setTargetNodeId(Long targetNodeId) { this.targetNodeId = targetNodeId; }
 
     public Long getEvidenceSpanId() { return evidenceSpanId; }
     public void setEvidenceSpanId(Long evidenceSpanId) { this.evidenceSpanId = evidenceSpanId; }
