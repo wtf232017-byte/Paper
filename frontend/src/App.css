@@ -129,6 +129,47 @@ article { overflow-wrap: anywhere; }
 .claims dl { display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 1rem; }
 .claims dt { color: var(--muted); }
 .claims dd { margin: 0; }
+.workbench {
+  max-width: 108rem;
+  padding: clamp(1rem, 2vw, 2rem);
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+  align-items: start;
+  gap: clamp(1rem, 2vw, 2rem);
+}
+.research-column { min-width: 0; }
+.reader {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden;
+}
+.reader > h2 { padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+.reader-empty, .reader-status { padding: 1.25rem; color: var(--muted); }
+.reader-title { padding: 0 1.25rem; margin: 1rem 0; font-size: 1.25rem; }
+.reader-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0 1rem 1rem; }
+.reader-tools label { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; font-weight: 400; }
+.reader-tools select { width: auto; }
+.pdf-scroll { overflow: auto; min-height: 0; scrollbar-gutter: stable; background: #ededed; border-top: 1px solid var(--line); }
+.pdf-page { position: relative; background: white; margin-inline: auto; }
+.pdf-page canvas { display: block; width: 100%; height: auto; }
+.pdf-overlay { position: absolute; inset: 0; pointer-events: none; }
+.pdf-overlay span { position: absolute; background: rgba(255, 230, 80, 0.38); border: 1px solid #646464; }
+.paper-entry { display: flex; flex-wrap: wrap; align-items: start; gap: 0.5rem; }
+.paper-entry .paper-form:has(form), .paper-entry .paper-form:has([role=status]) { flex-basis: 100%; }
+.unverified { color: var(--muted); font-size: 0.875rem; }
+.evidence-link { padding: 0.3rem 0.55rem; }
+.spans { border-top: 1px solid var(--line); margin-top: 1rem; }
+.spans ul { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; }
+.span-link { width: 100%; border-radius: 0; border-bottom: 1px solid var(--line); background: white; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.span-link:hover:enabled { background: #f6f6f6; }
+@media (max-width: 55rem) {
+  .workbench { grid-template-columns: minmax(0, 1fr); }
+  .reader { position: static; }
+  .pdf-scroll { max-height: 65dvh; }
+}
 @media (max-width: 38rem) {
   .toolbar label { flex-basis: 100%; }
   .ledger th, .ledger td { padding: 0.55rem 0.4rem; }

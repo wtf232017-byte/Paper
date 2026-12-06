@@ -2,9 +2,12 @@ package com.papercollider.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.papercollider.mapper.EmpiricalClaimMapper;
+import com.papercollider.mapper.EvidenceSpanMapper;
 import com.papercollider.mapper.PaperMapper;
 import com.papercollider.mapper.WorkspaceMapper;
 import com.papercollider.model.EmpiricalClaim;
+import com.papercollider.model.EvidenceSpan;
+import com.papercollider.pdf.PaperPdfService;
 import com.papercollider.model.Direction;
 import com.papercollider.model.Paper;
 import org.springframework.http.HttpStatus;
@@ -20,11 +23,16 @@ public class PaperService {
     private final PaperMapper papers;
     private final WorkspaceMapper workspaces;
     private final EmpiricalClaimMapper claims;
+    private final EvidenceSpanMapper spans;
+    private final PaperPdfService pdfs;
 
-    public PaperService(PaperMapper papers, WorkspaceMapper workspaces, EmpiricalClaimMapper claims) {
+    public PaperService(PaperMapper papers, WorkspaceMapper workspaces, EmpiricalClaimMapper claims,
+                        EvidenceSpanMapper spans, PaperPdfService pdfs) {
         this.papers = papers;
         this.workspaces = workspaces;
         this.claims = claims;
+        this.spans = spans;
+        this.pdfs = pdfs;
     }
 
     public List<Paper> list(Long workspaceId) {
@@ -51,12 +59,14 @@ public class PaperService {
 
     @Transactional
     public void delete(long id) {
-        if (papers.selectById(id) == null) {
+        Paper paper = papers.selectById(id);
+        if (paper == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "论文不存在");
         }
         if (claims.selectCount(new QueryWrapper<EmpiricalClaim>().eq("paper_id", id)) > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该论文下仍有关联研究主张，禁止直接删除");
         }
+        pdfs.removeEvidence(paper);
         papers.deleteById(id);
     }
 
@@ -74,6 +84,13 @@ public class PaperService {
                 StringUtils.hasText(input.getMetric()) ? input.getMetric() : "",
                 StringUtils.hasText(input.getEffectText()) ? input.getEffectText() : "",
                 Direction.parse(input.getDirection()).name(), input.getScopeTags());
+        if (input.getEvidenceSpanId() != null) {
+            EvidenceSpan span = spans.selectById(input.getEvidenceSpanId());
+            if (span == null || !span.getPaperId().equals(paper.getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "证据段落必须属于当前论文");
+            }
+            claim.setEvidenceSpanId(span.getId());
+        }
         claims.insert(claim);
         return claim;
     }

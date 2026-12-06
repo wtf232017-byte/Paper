@@ -3,6 +3,8 @@ package com.papercollider.model;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 @TableName("papers")
 public class Paper {
@@ -13,6 +15,19 @@ public class Paper {
     private String authors;
     private Integer year;
     private String summary;
+    private String fileName;
+    private String storedPath;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public String getFileName() { return fileName; }
+    public void setFileName(String fileName) { this.fileName = fileName; }
+
+    @JsonIgnore
+    public String getStoredPath() { return storedPath; }
+    public void setStoredPath(String storedPath) { this.storedPath = storedPath; }
+
+    @JsonProperty(value = "hasPdf", access = JsonProperty.Access.READ_ONLY)
+    public boolean hasPdf() { return storedPath != null; }
 
     public Paper() {
     }

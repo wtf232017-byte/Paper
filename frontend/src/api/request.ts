@@ -1,4 +1,4 @@
-const apiRoot = 'http://localhost:8080/api'
+export const apiRoot = 'http://localhost:8080/api'
 
 export async function request(path: string, options?: RequestInit): Promise<Response> {
   const response = await fetch(apiRoot + path, options)

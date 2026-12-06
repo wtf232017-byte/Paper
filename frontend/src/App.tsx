@@ -1,13 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { addClaim, deletePaper, getClaims, getPapers } from './api/paperApi'
+import { addClaim, deletePaper, getClaims, getPapers, getSpans } from './api/paperApi'
 import { getAnalysis } from './api/comparisonApi'
 import { errorMessage } from './api/request'
 import ComparisonPanel from './components/ComparisonPanel'
 import ScopeLensBar from './components/ScopeLensBar'
 import PaperForm from './components/PaperForm'
 import WorkspaceBar from './components/WorkspaceBar'
-import type { Paper } from './types/paper'
-import type { Analysis } from './types/comparison'
+import EvidenceLink from './components/EvidenceLink'
+import PdfUploadButton from './components/PdfUploadButton'
+import PdfViewer from './components/PdfViewer'
+import type { EvidenceSpan, Paper, ReadingTarget } from './types/paper'
+import type { Analysis, ComparisonClaim } from './types/comparison'
 import type { EmpiricalClaim, Workspace } from './types/workspace'
 import './App.css'
 
@@ -16,13 +19,32 @@ interface PaperCardProps {
   matchingIds: Set<number> | null
   onDeleted: () => void
   onClaimAdded: () => void
+  analysisClaims: Map<number, ComparisonClaim>
+  onRead: (target: ReadingTarget) => void
 }
 
-function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded }: PaperCardProps) {
+function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, analysisClaims, onRead }: PaperCardProps) {
   const [claims, setClaims] = useState<EmpiricalClaim[] | null>(null)
   const [addingClaim, setAddingClaim] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [spans, setSpans] = useState<EvidenceSpan[] | null>(null)
+
+  async function toggleSpans() {
+    if (spans !== null) {
+      setSpans(null)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      setSpans(await getSpans(paper.id))
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function toggleClaims() {
     if (claims !== null) {
@@ -85,6 +107,9 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded }: PaperCardPro
           {claims === null ? '查看主张' : '收起主张'}
         </button>
         <button className="secondary" disabled={busy} aria-expanded={addingClaim} onClick={() => setAddingClaim(!addingClaim)}>新增主张</button>
+        {paper.hasPdf && <button className="secondary" disabled={busy} aria-expanded={spans !== null} onClick={toggleSpans}>
+          {spans === null ? '查看原文段落' : '收起原文段落'}
+        </button>}
         <button className="delete" disabled={busy} onClick={remove}>删除</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
@@ -108,15 +133,32 @@ function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded }: PaperCardPro
               <dt>原始效应</dt><dd>{claim.effectText || '未提供'}</dd>
               <dt>方向</dt><dd>{claim.direction}</dd>
               <dt>条件</dt><dd>{claim.scopeTags || '未提供'}</dd>
+              <dt>原文</dt><dd><EvidenceLink claim={analysisClaims.get(claim.id)} onRead={onRead} /></dd>
             </dl>
           ))}
         </section>
       )}
+      {spans !== null && <section className="spans" aria-label="原文段落">
+        {spans.length === 0 ? <>
+          <p className="hint">未提取到可选中文本（可能为扫描版 PDF），标记为待核查</p>
+          <button className="secondary" onClick={() => onRead({ paperId: paper.id, title: paper.title, pageNumber: 1, bboxes: [] })}>打开 PDF</button>
+        </> : <ul>{spans.map(span => (
+          <li key={span.id}><button className="span-link" onClick={() => onRead({
+            paperId: paper.id, title: paper.title, pageNumber: span.pageNumber, bboxes: span.bboxes,
+          })}>
+            <strong>p.{span.pageNumber}</strong> {span.text.slice(0, 100)}{span.text.length > 100 ? '…' : ''}
+          </button></li>
+        ))}</ul>}
+      </section>}
     </article>
   )
 }
 
-function WorkspacePapers({ workspace }: { workspace: Workspace }) {
+function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
+  workspace: Workspace
+  onRead: (target: ReadingTarget) => void
+  onPaperDeleted: (id: number) => void
+}) {
   const [papers, setPapers] = useState<Paper[]>([])
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -157,6 +199,7 @@ function WorkspacePapers({ workspace }: { workspace: Workspace }) {
   const matchingIds = new Set(analysis?.claims
     .filter(claim => selectedScopes.every(tag => claim.scopeList.includes(tag)))
     .map(claim => claim.id))
+  const analysisClaims = new Map(analysis?.claims.map(claim => [claim.id, claim]))
 
   useEffect(() => {
     // 切换课题或再次刷新后，忽略旧请求的结果。
@@ -187,15 +230,19 @@ function WorkspacePapers({ workspace }: { workspace: Workspace }) {
       {!analysis && !analysisError && <p role="status">正在加载分歧诊断...</p>}
       {analysis && <>
         <ScopeLensBar tags={analysis.availableScopeTags} selectedScopes={selectedScopes} onChange={setSelectedScopes} />
-        <ComparisonPanel analysis={analysis} matchingIds={matchingIds} filtering={selectedScopes.length > 0} />
+        <ComparisonPanel analysis={analysis} matchingIds={matchingIds} filtering={selectedScopes.length > 0} onRead={onRead} />
       </>}
       <h2>课题论文</h2>
-      <PaperForm workspaceId={workspace.id} onCreated={refresh} />
+      <div className="paper-entry">
+        <PdfUploadButton workspaceId={workspace.id} onUploaded={refresh} />
+        <PaperForm workspaceId={workspace.id} onCreated={refresh} />
+      </div>
       {loading && <p role="status">正在加载论文列表...</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {!loading && !error && (papers.length === 0 ? <p>当前课题暂无论文</p> : (
         <div className="papers" aria-label="论文列表">
-          {papers.map(paper => <PaperCard key={paper.id} paper={paper} onDeleted={refresh}
+          {papers.map(paper => <PaperCard key={paper.id} paper={paper} onDeleted={() => { onPaperDeleted(paper.id); refresh() }}
+            analysisClaims={analysisClaims} onRead={onRead}
             matchingIds={analysis && selectedScopes.length ? matchingIds : null} onClaimAdded={refreshAnalysis} />)}
         </div>
       ))}
@@ -206,10 +253,19 @@ function WorkspacePapers({ workspace }: { workspace: Workspace }) {
 export default function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [resetCount, setResetCount] = useState(0)
+  const [target, setTarget] = useState<ReadingTarget | null>(null)
   return (
-    <main>
-      <WorkspaceBar selected={workspace} onSelect={setWorkspace} onReset={() => setResetCount(n => n + 1)} />
-      {workspace && <WorkspacePapers key={`${workspace.id}-${resetCount}`} workspace={workspace} />}
+    <main className="workbench">
+      <div className="research-column">
+        <WorkspaceBar selected={workspace} onSelect={next => {
+          if (workspace?.id !== next?.id) setTarget(null)
+          setWorkspace(next)
+        }} onReset={() => { setTarget(null); setResetCount(n => n + 1) }} />
+        {workspace && <WorkspacePapers key={`${workspace.id}-${resetCount}`} workspace={workspace}
+          onRead={selection => setTarget({ ...selection })}
+          onPaperDeleted={id => setTarget(current => current?.paperId === id ? null : current)} />}
+      </div>
+      <PdfViewer target={target} />
     </main>
   )
 }

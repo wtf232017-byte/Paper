@@ -5,6 +5,10 @@ export interface ComparisonClaim extends EmpiricalClaim {
   paperAuthors: string
   paperYear: number
   scopeList: string[]
+  evidenceSpanId: number | null
+  evidencePageNumber: number | null
+  evidenceBboxes: number[][] | null
+  paperHasPdf: boolean
 }
 
 export type TensionType = 'APPARENT_CONTRADICTION' | 'METRIC_MISMATCH' | 'UNCERTAIN' | 'SAME_DIRECTION'

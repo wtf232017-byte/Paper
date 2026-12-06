@@ -1,4 +1,6 @@
 import type { Analysis, ComparisonClaim, TensionType } from '../types/comparison'
+import type { ReadingTarget } from '../types/paper'
+import EvidenceLink from './EvidenceLink'
 
 const typeLabels: Record<TensionType, string> = {
   APPARENT_CONTRADICTION: '⚡ 表象矛盾',
@@ -7,7 +9,7 @@ const typeLabels: Record<TensionType, string> = {
   SAME_DIRECTION: '方向一致',
 }
 
-function Ledger({ a, b }: { a: ComparisonClaim; b: ComparisonClaim }) {
+function Ledger({ a, b, onRead }: { a: ComparisonClaim; b: ComparisonClaim; onRead: (target: ReadingTarget) => void }) {
   const rows = [
     ['论文标题与年份', `${a.paperTitle}（${a.paperYear}）`, `${b.paperTitle}（${b.paperYear}）`],
     ['测量指标', a.metric, b.metric],
@@ -20,7 +22,9 @@ function Ledger({ a, b }: { a: ComparisonClaim; b: ComparisonClaim }) {
       <thead><tr><th scope="col">对账项</th><th scope="col">Paper A</th><th scope="col">Paper B</th></tr></thead>
       <tbody>{rows.map(([label, left, right]) => (
         <tr key={label}><th scope="row">{label}</th><td>{left || '未提供'}</td><td>{right || '未提供'}</td></tr>
-      ))}</tbody>
+      ))}
+        <tr><th scope="row">原文定位</th><td><EvidenceLink claim={a} onRead={onRead} /></td><td><EvidenceLink claim={b} onRead={onRead} /></td></tr>
+      </tbody>
     </table>
   )
 }
@@ -29,9 +33,10 @@ interface Props {
   analysis: Analysis
   matchingIds: Set<number>
   filtering: boolean
+  onRead: (target: ReadingTarget) => void
 }
 
-export default function ComparisonPanel({ analysis, matchingIds, filtering }: Props) {
+export default function ComparisonPanel({ analysis, matchingIds, filtering, onRead }: Props) {
   const paperCount = new Set(analysis.claims.filter(c => matchingIds.has(c.id)).map(c => c.paperId)).size
   return (
     <section className="comparison" aria-labelledby="comparison-title">
@@ -55,7 +60,7 @@ export default function ComparisonPanel({ analysis, matchingIds, filtering }: Pr
               </span>
               <span className="reason">{reason}</span>
             </summary>
-            <Ledger a={claimA} b={claimB} />
+            <Ledger a={claimA} b={claimB} onRead={onRead} />
           </details>
         )
       })}

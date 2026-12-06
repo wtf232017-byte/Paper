@@ -11,6 +11,7 @@ import java.nio.file.Path;
 public class PaperColliderApplication {
     public static void main(String[] args) throws IOException {
         Files.createDirectories(Path.of("data"));
+        Files.createDirectories(Path.of("uploads"));
         SpringApplication.run(PaperColliderApplication.class, args);
     }
 }

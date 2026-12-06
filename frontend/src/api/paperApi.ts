@@ -1,4 +1,4 @@
-import type { Paper } from '../types/paper'
+import type { EvidenceSpan, Paper } from '../types/paper'
 import type { EmpiricalClaim } from '../types/workspace'
 import { request } from './request'
 
@@ -8,12 +8,22 @@ export async function getPapers(workspaceId?: number): Promise<Paper[]> {
   return response.json()
 }
 
-export async function createPaper(paper: Omit<Paper, 'id'>): Promise<Paper> {
+export async function createPaper(paper: Omit<Paper, 'id' | 'fileName' | 'hasPdf'>): Promise<Paper> {
   const response = await request('/papers', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(paper),
   })
+  return response.json()
+}
+
+export async function uploadPdf(workspaceId: number, form: FormData): Promise<{ paper: Paper; spanCount: number }> {
+  const response = await request(`/workspaces/${workspaceId}/papers/upload`, { method: 'POST', body: form })
+  return response.json()
+}
+
+export async function getSpans(paperId: number): Promise<EvidenceSpan[]> {
+  const response = await request(`/papers/${paperId}/spans`)
   return response.json()
 }
 

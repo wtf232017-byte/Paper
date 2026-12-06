@@ -3,9 +3,13 @@ package com.papercollider.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.papercollider.dto.TensionSummary;
 import com.papercollider.mapper.EmpiricalClaimMapper;
+import com.papercollider.mapper.EvidenceSpanMapper;
 import com.papercollider.mapper.PaperMapper;
 import com.papercollider.mapper.WorkspaceMapper;
 import com.papercollider.model.EmpiricalClaim;
+import com.papercollider.model.EvidenceSpan;
+import com.papercollider.pdf.DemoPdf;
+import com.papercollider.pdf.PaperPdfService;
 import com.papercollider.model.Paper;
 import com.papercollider.model.Workspace;
 import org.springframework.boot.ApplicationArguments;
@@ -29,13 +33,17 @@ public class WorkspaceService implements ApplicationRunner {
     private final PaperMapper papers;
     private final EmpiricalClaimMapper claims;
     private final ComparisonService comparison;
+    private final EvidenceSpanMapper spans;
+    private final PaperPdfService pdfs;
 
     public WorkspaceService(WorkspaceMapper workspaces, PaperMapper papers, EmpiricalClaimMapper claims,
-                            ComparisonService comparison) {
+                            ComparisonService comparison, EvidenceSpanMapper spans, PaperPdfService pdfs) {
         this.workspaces = workspaces;
         this.papers = papers;
         this.claims = claims;
         this.comparison = comparison;
+        this.spans = spans;
+        this.pdfs = pdfs;
     }
 
     @Override
@@ -65,9 +73,16 @@ public class WorkspaceService implements ApplicationRunner {
         List<EmpiricalClaim> rows = claims.selectList(new QueryWrapper<EmpiricalClaim>()
                 .eq("workspace_id", workspaceId).orderByAsc("id"));
         List<TensionSummary.Claim> details = new ArrayList<>();
+        List<Long> spanIds = rows.stream().map(EmpiricalClaim::getEvidenceSpanId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, EvidenceSpan> evidence = new HashMap<>();
+        if (!spanIds.isEmpty()) {
+            for (EvidenceSpan span : spans.selectByIds(spanIds)) evidence.put(span.getId(), span);
+        }
         Set<String> tags = new LinkedHashSet<>();
         for (EmpiricalClaim row : rows) {
-            TensionSummary.Claim detail = TensionSummary.Claim.from(row, papersById.get(row.getPaperId()));
+            TensionSummary.Claim detail = TensionSummary.Claim.from(row, papersById.get(row.getPaperId()),
+                    evidence.get(row.getEvidenceSpanId()));
             details.add(detail);
             tags.addAll(detail.scopeList());
         }
@@ -107,6 +122,9 @@ public class WorkspaceService implements ApplicationRunner {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "仅允许重置内置课题");
         }
         claims.delete(new QueryWrapper<EmpiricalClaim>().eq("workspace_id", id));
+        for (Paper paper : papers.selectList(new QueryWrapper<Paper>().eq("workspace_id", id))) {
+            pdfs.removeEvidence(paper);
+        }
         papers.delete(new QueryWrapper<Paper>().eq("workspace_id", id));
         insertDemoPapersAndClaims(id);
     }
@@ -118,13 +136,22 @@ public class WorkspaceService implements ApplicationRunner {
         Paper metr = new Paper(workspaceId,
                 "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity",
                 "METR", 2025, "资深开发者在自有高熟悉度仓库中的任务完成耗时增加 19%（19% longer completion time）。");
-        papers.insert(peng);
-        papers.insert(metr);
-        claims.insert(new EmpiricalClaim(workspaceId, peng.getId(), "任务完成耗时",
-                "55.8% faster（平均耗时缩短 55.8%）", "DECREASE", "标准化新任务,陌生代码库"));
-        claims.insert(new EmpiricalClaim(workspaceId, metr.getId(), "任务完成耗时",
-                "19% longer completion time（完成耗时增加 19%）", "INCREASE", "自有高熟悉度仓库,资深开源开发者"));
-        claims.insert(new EmpiricalClaim(workspaceId, metr.getId(), "主观感知速度",
-                "开发者主观自评加速约 20%（perceived ~20% speedup）", "INCREASE", "自有高熟悉度仓库,资深开源开发者"));
+        List<EvidenceSpan> pengSpans = pdfs.insertWithFile(peng, "Peng-2023-demo.pdf", DemoPdf.peng());
+        List<EvidenceSpan> metrSpans = pdfs.insertWithFile(metr, "METR-2025-demo.pdf", DemoPdf.metr());
+        insertDemoClaim(new EmpiricalClaim(workspaceId, peng.getId(), "任务完成耗时",
+                "55.8% faster（平均耗时缩短 55.8%）", "DECREASE", "标准化新任务,陌生代码库"), pengSpans, "55.8% faster");
+        insertDemoClaim(new EmpiricalClaim(workspaceId, metr.getId(), "任务完成耗时",
+                "19% longer completion time（完成耗时增加 19%）", "INCREASE", "自有高熟悉度仓库,资深开源开发者"),
+                metrSpans, "19% longer completion time");
+        insertDemoClaim(new EmpiricalClaim(workspaceId, metr.getId(), "主观感知速度",
+                "开发者主观自评加速约 20%（perceived ~20% speedup）", "INCREASE", "自有高熟悉度仓库,资深开源开发者"),
+                metrSpans, "perceived ~20% speedup");
+    }
+
+    private void insertDemoClaim(EmpiricalClaim claim, List<EvidenceSpan> parsed, String phrase) {
+        EvidenceSpan evidence = parsed.stream().filter(span -> span.getText().contains(phrase)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("演示 PDF 未找到对应原文：" + phrase));
+        claim.setEvidenceSpanId(evidence.getId());
+        claims.insert(claim);
     }
 }

@@ -17,6 +17,10 @@ public class EmpiricalClaim {
     private String effectText;
     private String direction;
     private String scopeTags;
+    private Long evidenceSpanId;
+
+    public Long getEvidenceSpanId() { return evidenceSpanId; }
+    public void setEvidenceSpanId(Long evidenceSpanId) { this.evidenceSpanId = evidenceSpanId; }
 
     public EmpiricalClaim() {
     }
