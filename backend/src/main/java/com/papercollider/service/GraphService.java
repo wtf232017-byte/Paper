@@ -6,6 +6,7 @@ import com.papercollider.dto.TensionSummary;
 import com.papercollider.mapper.*;
 import com.papercollider.model.*;
 import com.papercollider.model.VariableNode.Role;
+import com.papercollider.validator.ClaimValidator.ValidatedClaim;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -68,6 +69,7 @@ public class GraphService {
     }
 
     void clearForReset(long wid) {
+        jdbc.update("DELETE FROM gap_cards WHERE workspace_id=?", wid);
         jdbc.update("DELETE FROM curation_logs WHERE workspace_id=?", wid);
         jdbc.update("DELETE FROM tension_pairs WHERE workspace_id=?", wid);
         jdbc.update("DELETE FROM empirical_claims WHERE workspace_id=?", wid);
@@ -76,6 +78,40 @@ public class GraphService {
 
     private List<EmpiricalClaim> claims(long wid) {
         return claims.selectList(new QueryWrapper<EmpiricalClaim>().eq("workspace_id", wid).orderByAsc("id"));
+    }
+
+    @Transactional
+    public int appendValidated(long workspaceId, Map<Long, List<ValidatedClaim>> byPaper) {
+        var existing = claims(workspaceId);
+        List<VariableNode> available = new ArrayList<>(nodes(workspaceId));
+        for (var entry : byPaper.entrySet()) {
+            Paper paper = papers.selectById(entry.getKey());
+            if (paper == null || paper.getWorkspaceId() != workspaceId)
+                throw new IllegalStateException("分析期间论文已变更");
+            for (var c : entry.getValue()) {
+                boolean duplicate = existing.stream().anyMatch(row -> Objects.equals(row.getEvidenceSpanId(), c.evidenceSpanId())
+                        && row.getMetric().equals(c.metric()) && row.getEffectText().equals(c.effectText())
+                        && row.getDirection().equals(c.direction().name()) && Objects.equals(row.getScopeTags(), c.scopeTags()));
+                if (duplicate) continue;
+                var row = new EmpiricalClaim(workspaceId, paper.getId(), c.metric(), c.effectText(), c.direction().name(), c.scopeTags());
+                row.setEvidenceSpanId(c.evidenceSpanId());
+                String target = StringUtils.hasText(c.dependentVariable()) ? c.dependentVariable() : c.metric();
+                row.setSourceNodeId(namedNode(workspaceId, available, Role.INDEPENDENT, c.independentVariable(), "研究干预/自变量"));
+                row.setTargetNodeId(namedNode(workspaceId, available, Role.DEPENDENT, target, "未指定指标"));
+                claims.insert(row);
+                existing.add(row);
+            }
+        }
+        recomputeTensions(workspaceId);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM tension_pairs WHERE workspace_id=?", Integer.class, workspaceId);
+    }
+
+    private long namedNode(long wid, List<VariableNode> available, Role role, String value, String fallback) {
+        String name = StringUtils.hasText(value) ? value.strip() : fallback;
+        for (var node : available) if (node.role() == role && name.equals(node.name())) return node.id();
+        long id = createNode(wid, name, role);
+        available.add(new VariableNode(id, wid, name, role, null, null));
+        return id;
     }
 
     @Transactional

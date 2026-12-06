@@ -1,6 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { addClaim, deletePaper, getPapers, getSpans } from './api/paperApi'
 import { getGraph } from './api/graphApi'
+import { listCards } from './api/gapCardApi'
+import AiAnalysisPanel from './components/AiAnalysisPanel'
+import GapCardDrawer from './components/GapCardDrawer'
+import type { GapCard } from './types/ai'
 import { errorMessage } from './api/request'
 import ComparisonPanel from './components/ComparisonPanel'
 import CurationToolbar from './components/CurationToolbar'
@@ -154,6 +158,18 @@ function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
   const [selection, setSelection] = useState<GraphSelection>(null)
   const graphRequest = useRef(0)
   const [selectedScopes, setSelectedScopes] = useState<string[]>([])
+  const [cards, setCards] = useState<GapCard[] | null>(null)
+  const [cardsError, setCardsError] = useState('')
+  const [cardsRevision, setCardsRevision] = useState(0)
+  const [drawer, setDrawer] = useState<{ initialScopes: string[] | null } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    setCardsError('')
+    listCards(workspace.id).then(list => { if (active) setCards(list) })
+      .catch(cause => { if (active) setCardsError(errorMessage(cause)) })
+    return () => { active = false }
+  }, [workspace.id, cardsRevision])
 
   const acceptGraph = useCallback((next: GraphState) => {
     graphRequest.current++
@@ -178,12 +194,12 @@ function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
     }
   }, [workspace.id, acceptGraph])
 
-  function refresh() {
+  const refresh = useCallback(() => {
     setLoading(true)
     setError('')
     setRevision(value => value + 1)
     void refreshGraph()
-  }
+  }, [refreshGraph])
 
   useEffect(() => {
     void refreshGraph()
@@ -225,7 +241,15 @@ function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
           {workspace.description && <p className="description">{workspace.description}</p>}
         </div>
         <button className="secondary" onClick={refresh} disabled={loading}>刷新论文列表</button>
+        <button className="secondary" aria-haspopup="dialog" onClick={() => setDrawer({ initialScopes: null })}>
+          开题研究问题卡 ({cards?.length ?? '…'})
+        </button>
       </header>
+      {drawer && <GapCardDrawer workspaceId={workspace.id} cards={cards} listError={cardsError}
+        selectedScopes={selectedScopes} initialScopes={drawer.initialScopes} onClose={() => setDrawer(null)}
+        reload={() => setCardsRevision(n => n + 1)}
+        onSaved={saved => setCards(list => [saved, ...(list ?? []).filter(card => card.id !== saved.id)])}
+        onDeleted={id => setCards(list => list?.filter(card => card.id !== id) ?? null)} />}
       {graphError && <p className="error" role="alert">图谱加载失败（{graphError}） <button className="secondary" onClick={refreshGraph}>重新加载图谱</button></p>}
       {!graph && !graphError && <p role="status">正在加载关系图谱...</p>}
       {graph && <>
@@ -234,13 +258,15 @@ function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
           <GraphCanvas graph={graph} matchingIds={matchingIds} selection={selection} onSelect={setSelection} onReadEdge={readEdge} />
         </Suspense>
         <CurationToolbar graph={graph} selection={selection} onSelect={setSelection} onCommit={acceptGraph} />
-        <ComparisonPanel analysis={{ ...graph, claims: graph.edges }} matchingIds={matchingIds} filtering={selectedScopes.length > 0} onRead={onRead} />
+        <ComparisonPanel analysis={{ ...graph, claims: graph.edges }} matchingIds={matchingIds} filtering={selectedScopes.length > 0}
+          onRead={onRead} onDraftGap={() => setDrawer({ initialScopes: selectedScopes })} />
       </>}
       <h2>课题论文</h2>
       <div className="paper-entry">
         <PdfUploadButton workspaceId={workspace.id} onUploaded={refresh} />
         <PaperForm workspaceId={workspace.id} onCreated={refresh} />
       </div>
+      <AiAnalysisPanel workspaceId={workspace.id} onCompleted={refresh} />
       {loading && <p role="status">正在加载论文列表...</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {!loading && !error && (papers.length === 0 ? <p>当前课题暂无论文</p> : (

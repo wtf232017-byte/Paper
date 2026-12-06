@@ -68,3 +68,15 @@ CREATE TABLE IF NOT EXISTS curation_logs (
     snapshot_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS gap_cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    title TEXT NOT NULL,
+    research_question TEXT NOT NULL,
+    scope_condition TEXT,
+    related_citations TEXT,
+    suggested_design TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
