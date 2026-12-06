@@ -5,6 +5,8 @@ export interface ModelConfig {
 }
 
 export interface AnalysisOptions {
+  /** 仅解析指定论文；缺省表示解析当前课题全部论文。 */
+  paperIds?: number[]
   baseUrl?: string
   model?: string
   apiKey?: string

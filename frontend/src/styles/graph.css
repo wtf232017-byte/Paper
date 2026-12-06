@@ -1,0 +1,612 @@
+/* 对撞画布：React Flow 黑白灰主题（v13 无 colorMode，用 CSS 变量锁定浅色）。 */
+.graph {
+  position: absolute;
+  inset: 0;
+}
+
+.graph .react-flow {
+  color-scheme: light;
+  --xy-background-color: var(--canvas);
+  --xy-node-color: var(--ink);
+  --xy-node-border-selected: 1px solid var(--ink);
+  --xy-node-boxshadow-selected: none;
+  --xy-edge-stroke: var(--ink);
+  --xy-edge-stroke-selected: var(--ink);
+  --xy-selection-background-color: rgba(13, 13, 13, 0.04);
+  --xy-selection-border: 1px dashed var(--ink-2);
+  --xy-attribution-background-color: transparent;
+}
+
+.graph .react-flow__pane {
+  cursor: grab;
+}
+
+.graph .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.graph .react-flow__node {
+  cursor: pointer;
+}
+
+.graph .react-flow__node:focus-visible {
+  outline: none;
+}
+
+.graph .react-flow__node:focus-visible .vnode {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* 选中节点时 React Flow 会把相关连线抬到高层；标签层必须始终在连线之上，否则连线会压住标签。 */
+.graph .react-flow__edgelabel-renderer {
+  z-index: 1001;
+}
+
+.graph .react-flow__handle {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  background: var(--ink);
+}
+
+.graph .react-flow__attribution {
+  padding: 2px 6px;
+  font-size: 10px;
+  color: var(--ink-4);
+}
+
+.graph .react-flow__attribution a {
+  color: var(--ink-3);
+}
+
+/* 变量节点卡片 */
+.vnode {
+  display: grid;
+  gap: 5px;
+  width: 236px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  transition:
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease),
+    opacity var(--dur) var(--ease);
+}
+
+.vnode:hover {
+  border-color: var(--ink-2);
+}
+
+.react-flow__node.selected .vnode {
+  border-color: var(--ink);
+  box-shadow:
+    0 0 0 1px var(--ink),
+    var(--shadow-paper);
+}
+
+.vnode.is-faded {
+  border-style: dashed;
+  border-color: var(--line-2);
+  opacity: 0.55;
+}
+
+.vnode-role {
+  font-size: var(--t-11);
+  color: var(--ink-2);
+}
+
+.vnode-name {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.vnode-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.vnode-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-11);
+  color: var(--ink-2);
+}
+
+/* 连线标签：白底细边胶囊；选中时黑底反白；未命中淡出 */
+.edge-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-11);
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: all;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    opacity var(--dur) var(--ease);
+}
+
+.edge-label:hover {
+  border-color: var(--ink);
+}
+
+.edge-label .edge-who {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.edge-label .edge-year {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.edge-label svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.25;
+}
+
+.edge-label .edge-metric {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edge-label.is-selected,
+.edge-label.is-selected:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.edge-label.is-selected .edge-who {
+  color: #cfcfcf;
+}
+
+.edge-label.is-muted {
+  border-style: dashed;
+  border-color: var(--line);
+  color: var(--ink-3);
+  opacity: 0.7;
+}
+
+.edge-label.is-muted .edge-who {
+  color: var(--ink-4);
+}
+
+.claim-edge {
+  cursor: pointer;
+}
+
+.claim-edge .react-flow__edge-path {
+  transition:
+    stroke var(--dur) var(--ease),
+    stroke-width var(--dur) var(--ease);
+}
+
+/* 画布内的辅助层 */
+.canvas-controls {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.canvas-controls .btn {
+  border: 0;
+  border-radius: 0;
+}
+
+.canvas-controls .btn + .btn {
+  border-left: 1px solid var(--line);
+}
+
+.graph-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.graph-empty h3 {
+  font-family: var(--font-serif);
+  font-size: var(--t-20);
+  font-weight: 400;
+}
+
+.graph-empty p {
+  max-width: 40ch;
+  font-size: var(--t-13);
+  color: var(--ink-2);
+}
+
+.graph-empty .btn {
+  pointer-events: auto;
+}
+
+.graph-note {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 5;
+  max-width: 46ch;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.92);
+  font-size: var(--t-11);
+  color: var(--ink-2);
+}
+
+/* ── 情境化浮动修订栏：未选中任何元素时不存在 ─────── */
+.inspector-slot {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  animation: sheet-in 200ms var(--ease);
+}
+
+.inspector-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 5px 6px 5px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.inspector-kind {
+  flex: none;
+  font-size: var(--t-11);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.inspector-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: var(--t-14);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector-body {
+  padding: 12px 14px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.node-inspector {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 10px 18px;
+  align-items: start;
+}
+
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.segmented button {
+  height: 26px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--t-12);
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.split-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 18px;
+  align-items: start;
+}
+
+.split-form-claims {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.split-form-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.claim-picks {
+  display: grid;
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.claim-pick {
+  padding: 8px 10px;
+}
+
+.claim-pick + .claim-pick {
+  border-top: 1px solid var(--line);
+}
+
+.claim-pick small {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--t-11);
+  color: var(--ink-2);
+}
+
+.claim-pick .pick-metric {
+  font-weight: 600;
+}
+
+.merge-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.merge-form .hint {
+  grid-column: 1 / -1;
+}
+
+.inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edge-inspector {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.fact-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+
+.fact-wide {
+  grid-column: span 2;
+}
+
+.fact dt {
+  font-size: var(--t-11);
+  color: var(--ink-2);
+}
+
+.fact dd {
+  margin-top: 2px;
+  font-size: var(--t-13);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.fact dd.is-verbatim {
+  font-family: var(--font-serif);
+  font-size: var(--t-14);
+}
+
+.fact .cell-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.scope-form {
+  display: grid;
+  gap: 10px;
+}
+
+/* ── 分歧诊断与对账单 ─────────────────────────────── */
+.tension-list {
+  padding: 0 18px 18px;
+}
+
+.tension {
+  border-bottom: 1px solid var(--line);
+  transition: opacity var(--dur) var(--ease);
+}
+
+.tension.is-faded {
+  opacity: 0.5;
+}
+
+.tension.is-faded:hover,
+.tension.is-faded[open] {
+  opacity: 0.85;
+}
+
+.tension summary {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) auto 20px;
+  align-items: start;
+  gap: 14px;
+  padding: 14px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tension summary::-webkit-details-marker {
+  display: none;
+}
+
+.tension summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.tension-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tension-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-13);
+}
+
+.tension-pair svg {
+  width: 12px;
+  height: 12px;
+  color: var(--ink-3);
+}
+
+.tension-pair .num {
+  font-size: var(--t-12);
+  color: var(--ink-2);
+}
+
+.tension-reason {
+  font-size: var(--t-13);
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+
+.tension-faded {
+  align-self: center;
+  font-size: var(--t-11);
+  color: var(--ink-2);
+  border-bottom: 1px dotted var(--ink-3);
+  white-space: nowrap;
+}
+
+.tension-chevron {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--ink-2);
+  transition: transform var(--dur) var(--ease);
+}
+
+.tension[open] .tension-chevron {
+  transform: rotate(180deg);
+}
+
+.tension-ledger {
+  padding-bottom: 16px;
+  overflow-x: auto;
+}
+
+.tension-ledger .ledger {
+  border: 1px solid var(--line);
+}
+
+.ledger-empty {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 28px 18px;
+  font-size: var(--t-13);
+  color: var(--ink-2);
+}
+
+.ledger-empty strong {
+  font-family: var(--font-serif);
+  font-size: var(--t-16);
+  font-weight: 400;
+  color: var(--ink);
+}
+
+@media (max-width: 1280px) {
+  .fact-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .edge-inspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1000px) {
+  .node-inspector,
+  .split-form,
+  .merge-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .tension summary {
+    grid-template-columns: minmax(0, 1fr) 20px;
+  }
+
+  .tension-type,
+  .tension-faded {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}

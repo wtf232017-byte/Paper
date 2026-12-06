@@ -1,0 +1,218 @@
+/* 文献与证据段落库（Tab 2）。 */
+.library {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface);
+}
+
+.library-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 24px 14px;
+}
+
+.library-title {
+  font-family: var(--font-serif);
+  font-size: var(--t-20);
+  font-weight: 400;
+}
+
+.library-count {
+  font-size: var(--t-12);
+  color: var(--ink-2);
+}
+
+.library-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.library-state {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 28px 24px 40px;
+  font-size: var(--t-13);
+  color: var(--ink-2);
+}
+
+.library-state strong {
+  font-family: var(--font-serif);
+  font-size: var(--t-16);
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.paper-list {
+  margin: 0 24px 32px;
+  border-top: 1px solid var(--ink);
+}
+
+.paper {
+  border-bottom: 1px solid var(--line);
+}
+
+.paper-row {
+  display: grid;
+  grid-template-columns: 5ch minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 16px;
+  padding: 16px 0;
+}
+
+.paper-year {
+  padding-top: 3px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-12);
+  color: var(--ink-2);
+}
+
+.paper-title {
+  font-family: var(--font-serif);
+  font-size: var(--t-16);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.paper-authors {
+  margin-top: 2px;
+  font-size: var(--t-12);
+  color: var(--ink-2);
+}
+
+.paper-summary {
+  max-width: 72ch;
+  margin-top: 6px;
+  font-size: var(--t-13);
+  color: var(--ink-2);
+  line-height: 1.65;
+}
+
+.paper-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.paper-detail {
+  display: grid;
+  gap: 18px;
+  padding: 0 0 20px calc(5ch + 16px);
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.detail-head h4 {
+  font-size: var(--t-12);
+  font-weight: 600;
+}
+
+.detail-head .spacer {
+  flex: 1;
+}
+
+.claim-list {
+  border-top: 1px solid var(--line);
+}
+
+.claim-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.claim-row.is-faded {
+  opacity: 0.5;
+}
+
+.claim-metric {
+  font-size: var(--t-13);
+  font-weight: 600;
+}
+
+.claim-effect {
+  margin-top: 2px;
+  font-family: var(--font-serif);
+  font-size: var(--t-14);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.claim-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.claim-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.span-list {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.span-item {
+  display: grid;
+  grid-template-columns: 5ch minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  font-size: var(--t-13);
+  line-height: 1.55;
+  text-align: left;
+  transition: background var(--dur) var(--ease);
+}
+
+.span-item:last-child {
+  border-bottom: 0;
+}
+
+.span-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.span-item .num {
+  padding-top: 1px;
+  font-size: var(--t-12);
+  color: var(--ink-2);
+}
+
+.span-item .span-text {
+  overflow-wrap: anywhere;
+}
+
+.inline-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--t-12);
+  color: var(--ink-2);
+}

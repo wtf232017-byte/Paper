@@ -1,301 +1,347 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { addClaim, deletePaper, getPapers, getSpans } from './api/paperApi'
-import { getGraph } from './api/graphApi'
-import { listCards } from './api/gapCardApi'
-import AiAnalysisPanel from './components/AiAnalysisPanel'
-import GapCardDrawer from './components/GapCardDrawer'
-import type { GapCard } from './types/ai'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { ChevronDown, ChevronUp, Library, Maximize2, Minimize2, Network } from 'lucide-react'
+import { undo } from './api/graphApi'
 import { errorMessage } from './api/request'
-import ComparisonPanel from './components/ComparisonPanel'
-import CurationToolbar from './components/CurationToolbar'
-import ScopeLensBar from './components/ScopeLensBar'
-import PaperForm from './components/PaperForm'
-import WorkspaceBar from './components/WorkspaceBar'
-import EvidenceLink from './components/EvidenceLink'
-import PdfUploadButton from './components/PdfUploadButton'
-import PdfViewer from './components/PdfViewer'
-import type { EvidenceSpan, Paper, ReadingTarget } from './types/paper'
-import type { GraphEdge, GraphSelection, GraphState } from './types/graph'
+import { AnalysisDrawer } from './components/AnalysisDrawer'
+import { ConfirmResetDialog, NewWorkspaceDialog, PaperDialog, UploadDialog } from './components/Dialogs'
+import { GapCardDrawer } from './components/GapCardDrawer'
+import { GraphInspector, type Commit } from './components/GraphInspector'
+import { LibraryView } from './components/LibraryView'
+import { PdfReader } from './components/PdfReader'
+import { ScopeLens } from './components/ScopeLens'
+import { TensionLedger } from './components/TensionLedger'
+import { TopBar } from './components/TopBar'
+import { evidenceTarget } from './components/ui/Marks'
+import { ToastProvider, useToast } from './components/ui/Toast'
+import { useAnalysisTask } from './hooks/useAnalysisTask'
+import { useDrag } from './hooks/useDrag'
+import { useGapCards } from './hooks/useGapCards'
+import { useGraph } from './hooks/useGraph'
+import { usePapers } from './hooks/usePapers'
+import { useWorkspaces } from './hooks/useWorkspaces'
+import type { GraphEdge } from './types/graph'
+import type { ReadingTarget } from './types/paper'
 import type { Workspace } from './types/workspace'
-import './App.css'
 
 const GraphCanvas = lazy(() => import('./components/GraphCanvas'))
 
-interface PaperCardProps {
-  paper: Paper
-  matchingIds: Set<number> | null
-  onDeleted: () => void
-  onClaimAdded: () => void
-  claims?: GraphEdge[]
-  onRead: (target: ReadingTarget) => void
+type CanvasMode = 'split' | 'max' | 'min'
+const READER_MIN = 340
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
 }
 
-function PaperCard({ paper, matchingIds, onDeleted, onClaimAdded, claims, onRead }: PaperCardProps) {
-  const [showClaims, setShowClaims] = useState(false)
-  const [addingClaim, setAddingClaim] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [spans, setSpans] = useState<EvidenceSpan[] | null>(null)
+interface StudioProps {
+  workspace: Workspace
+  workspaces: Workspace[]
+  onSelect: (workspace: Workspace) => void
+  onNewWorkspace: () => void
+  onResetWorkspace: () => void
+}
 
-  async function toggleSpans() {
-    if (spans !== null) {
-      setSpans(null)
-      return
-    }
-    setBusy(true)
-    setError('')
+/** 单个课题的完整工作台：顶栏、透镜、双栏工作台与各类浮层。 */
+function WorkspaceStudio({ workspace, workspaces, onSelect, onNewWorkspace, onResetWorkspace }: StudioProps) {
+  const toast = useToast()
+  const { graph, error: graphError, reload: reloadGraph, accept, selectedScopes, setSelectedScopes, filtering,
+    matchingIds, hitPaperCount, selection, setSelection } = useGraph(workspace.id)
+  const { papers, loading: papersLoading, error: papersError, reload: reloadPapers } = usePapers(workspace.id)
+  const { cards, error: cardsError, reload: reloadCards, upsert, remove } = useGapCards(workspace.id)
+
+  const [tab, setTab] = useState<'collide' | 'library'>('collide')
+  const [target, setTarget] = useState<ReadingTarget | null>(null)
+  // 窄屏下阅读器是覆盖抽屉，默认收起，点选证据时才展开。
+  const [readerOpen, setReaderOpen] = useState(() => window.matchMedia('(min-width: 901px)').matches)
+  const [readerWidth, setReaderWidth] = useState<number | undefined>(undefined)
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>('split')
+  const [canvasRatio, setCanvasRatio] = useState(62)
+  const [inspectorHeight, setInspectorHeight] = useState(0)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [paperOpen, setPaperOpen] = useState(false)
+  const [analysisOpen, setAnalysisOpen] = useState(false)
+  const [gapRequest, setGapRequest] = useState<{ scopes: string[] | null } | null>(null)
+  const [undoBusy, setUndoBusy] = useState(false)
+  const collideRef = useRef<HTMLDivElement>(null)
+  const inspectorSlot = useRef<HTMLDivElement>(null)
+
+  const reloadAll = useCallback(() => {
+    void reloadPapers()
+    void reloadGraph()
+  }, [reloadPapers, reloadGraph])
+  const task = useAnalysisTask(workspace.id, reloadAll)
+
+  /** 人工修订：等待后端返回的最新 GraphState 后再更新界面，不做乐观更新。 */
+  const commit = useCallback<Commit>(async (action, success) => {
     try {
-      setSpans(await getSpans(paper.id))
+      accept(await action())
+      toast({ kind: 'success', title: success })
+      return true
     } catch (cause) {
-      setError(errorMessage(cause))
+      toast({ kind: 'error', title: '修订未生效', detail: errorMessage(cause) })
+      return false
+    }
+  }, [accept, toast])
+
+  const read = useCallback((next: ReadingTarget) => {
+    setTarget(next)
+    setReaderOpen(true)
+  }, [])
+
+  const pickEdge = useCallback((claim: GraphEdge) => {
+    setSelection({ kind: 'edge', id: claim.claimId })
+    const evidence = evidenceTarget(claim)
+    if (evidence) read(evidence)
+  }, [setSelection, read])
+
+  async function runUndo() {
+    setUndoBusy(true)
+    try {
+      accept(await undo(workspace.id))
+      toast({ kind: 'success', title: '已撤销上一步修订' })
+    } catch (cause) {
+      toast({ kind: 'error', title: '撤销失败', detail: errorMessage(cause) })
     } finally {
-      setBusy(false)
+      setUndoBusy(false)
     }
   }
 
-  async function remove() {
-    setBusy(true)
-    setError('')
-    try {
-      await deletePaper(paper.id)
-      onDeleted()
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
+  // 修订栏的高度交给画布：图谱只适配到它上方的可见区域。
+  useEffect(() => {
+    const element = inspectorSlot.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setInspectorHeight(element.offsetHeight))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [selection])
 
-  async function submitClaim(event: FormEvent<HTMLFormElement>) {
+  const rowDrag = useDrag(useCallback((event: PointerEvent) => {
+    const element = collideRef.current
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    setCanvasRatio(clamp((event.clientY - rect.top) / rect.height * 100, 24, 82))
+  }, []), 'is-resizing-row')
+
+  const colDrag = useDrag(useCallback((event: PointerEvent) => {
+    setReaderWidth(clamp(window.innerWidth - event.clientX, READER_MIN, window.innerWidth * 0.68))
+  }, []), 'is-resizing-col')
+
+  function onRowKey(event: KeyboardEvent) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
     event.preventDefault()
-    const fields = new FormData(event.currentTarget)
-    setBusy(true)
-    setError('')
-    try {
-      await addClaim(paper.id, {
-        metric: String(fields.get('metric')),
-        effectText: String(fields.get('effectText')),
-        direction: String(fields.get('direction')),
-        scopeTags: String(fields.get('scopeTags')),
-      })
-      setAddingClaim(false)
-      onClaimAdded()
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setBusy(false)
-    }
+    setCanvasRatio(value => clamp(value + (event.key === 'ArrowUp' ? -2 : 2), 24, 82))
   }
+
+  function onColKey(event: KeyboardEvent) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const current = readerWidth ?? window.innerWidth * 0.42
+    setReaderWidth(clamp(current + (event.key === 'ArrowLeft' ? 16 : -16), READER_MIN, window.innerWidth * 0.68))
+  }
+
+  const tensions = graph?.tensions ?? []
+  const fadedTensions = filtering
+    ? tensions.filter(({ claimA, claimB }) => !(matchingIds.has(claimA.id) && matchingIds.has(claimB.id))).length
+    : 0
 
   return (
-    <article>
-      <p className="citation">{paper.authors} · {paper.year}</p>
-      <h3>{paper.title}</h3>
-      <p className="summary">{paper.summary}</p>
-      <div className="actions">
-        <button className="secondary" disabled={busy || !claims} aria-expanded={showClaims} onClick={() => setShowClaims(!showClaims)}>
-          {showClaims ? '收起主张' : '查看主张'}
-        </button>
-        <button className="secondary" disabled={busy} aria-expanded={addingClaim} onClick={() => setAddingClaim(!addingClaim)}>新增主张</button>
-        {paper.hasPdf && <button className="secondary" disabled={busy} aria-expanded={spans !== null} onClick={toggleSpans}>
-          {spans === null ? '查看原文段落' : '收起原文段落'}
-        </button>}
-        <button className="delete" disabled={busy} onClick={remove}>删除</button>
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {addingClaim && (
-        <form onSubmit={submitClaim}>
-          <label>测量指标<input name="metric" /></label>
-          <label>原始效应文本<textarea name="effectText" rows={2} /></label>
-          <label>方向<select name="direction" defaultValue="UNKNOWN">
-            {['INCREASE', 'DECREASE', 'NO_CHANGE', 'UNKNOWN'].map(value => <option key={value}>{value}</option>)}
-          </select></label>
-          <label>实验条件（逗号分隔）<input name="scopeTags" /></label>
-          <button disabled={busy}>保存主张</button>
-        </form>
-      )}
-      {showClaims && claims && (
-        <section className="claims" aria-label="关联研究主张">
-          {claims.length === 0 && <p>暂无关联主张</p>}
-          {claims.map(claim => (
-            <dl key={claim.id} className={matchingIds && !matchingIds.has(claim.id) ? 'faded' : undefined}>
-              <dt>指标</dt><dd>{claim.metric || '未提供'}</dd>
-              <dt>原始效应</dt><dd>{claim.effectText || '未提供'}</dd>
-              <dt>方向</dt><dd>{claim.direction}</dd>
-              <dt>条件</dt><dd>{claim.scopeTags || '未提供'}</dd>
-              <dt>原文</dt><dd><EvidenceLink claim={claim} onRead={onRead} /></dd>
-            </dl>
-          ))}
+    <>
+      <TopBar workspace={workspace} workspaces={workspaces} onSelect={onSelect} onNewWorkspace={onNewWorkspace}
+        onResetWorkspace={onResetWorkspace} onUpload={() => setUploadOpen(true)} onAnalyze={() => setAnalysisOpen(true)}
+        onGapCards={() => setGapRequest({ scopes: null })} cardCount={cards?.length ?? null}
+        undoCount={graph?.undoCount ?? 0} undoBusy={undoBusy} onUndo={runUndo} logs={graph?.recentLogs ?? []} task={task} />
+
+      {graph
+        ? (
+          <ScopeLens tags={graph.availableScopeTags} selectedScopes={selectedScopes} onChange={setSelectedScopes}
+            hitPaperCount={hitPaperCount} hitClaimCount={matchingIds.size}
+            onDraftGap={() => setGapRequest({ scopes: selectedScopes })} />
+        )
+        : (
+          <section className="lens" aria-label="实验条件透镜">
+            <div className="lens-row">
+              <span className="hint" role="status">{graphError ? '实验条件加载失败' : '正在加载实验条件…'}</span>
+            </div>
+          </section>
+        )}
+
+      <div className="workbench">
+        <section className="stage" aria-label="研究工作台">
+          <div className="stage-tabs" role="tablist" aria-label="工作台视图">
+            <button className="tab" role="tab" id="tab-collide" aria-controls="stage-panel" aria-selected={tab === 'collide'} onClick={() => setTab('collide')}>
+              <Network />对撞画布与对账
+            </button>
+            <button className="tab" role="tab" id="tab-library" aria-controls="stage-panel" aria-selected={tab === 'library'} onClick={() => setTab('library')}>
+              <Library />文献与证据库<span className="count">{papers.length}</span>
+            </button>
+          </div>
+          <div className="stage-body" id="stage-panel" role="tabpanel" aria-labelledby={tab === 'collide' ? 'tab-collide' : 'tab-library'}>
+            {tab === 'collide'
+              ? graphError
+                ? (
+                  <div className="ledger-empty" role="alert">
+                    <strong>关系图谱加载失败</strong>
+                    <p>{graphError}</p>
+                    <button className="btn btn-sm" onClick={() => void reloadGraph()}>重新加载图谱</button>
+                  </div>
+                )
+                : !graph
+                  ? <p className="reader-status" role="status">正在加载关系图谱…</p>
+                  : (
+                    <div ref={collideRef}
+                      className={`collide${canvasMode === 'max' ? ' is-max' : canvasMode === 'min' ? ' is-min' : ''}`}
+                      style={{ '--canvas-grow': canvasRatio, '--ledger-grow': 100 - canvasRatio } as CSSProperties}>
+                      <div className="canvas-pane">
+                        <div className="pane-head">
+                          <span className="pane-title">实证关系图谱</span>
+                          <span className="pane-meta"><span className="num">{graph.nodes.length}</span> 个节点 · <span className="num">{graph.edges.length}</span> 条连线</span>
+                          <span className="pane-hint">点击节点修订 · 点击连线定位原文</span>
+                          <div className="pane-tools">
+                            <button className="btn btn-ghost btn-icon btn-sm" aria-pressed={canvasMode === 'max'}
+                              aria-label={canvasMode === 'max' ? '还原画布' : '最大化画布'} title={canvasMode === 'max' ? '还原画布' : '最大化画布'}
+                              onClick={() => setCanvasMode(canvasMode === 'max' ? 'split' : 'max')}>
+                              {canvasMode === 'max' ? <Minimize2 /> : <Maximize2 />}
+                            </button>
+                            <button className="btn btn-ghost btn-icon btn-sm" aria-pressed={canvasMode === 'min'}
+                              aria-label={canvasMode === 'min' ? '展开画布' : '折叠画布'} title={canvasMode === 'min' ? '展开画布' : '折叠画布'}
+                              onClick={() => setCanvasMode(canvasMode === 'min' ? 'split' : 'min')}>
+                              {canvasMode === 'min' ? <ChevronDown /> : <ChevronUp />}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="canvas-body">
+                          <Suspense fallback={<p className="reader-status" role="status">正在加载关系画布…</p>}>
+                            <GraphCanvas graph={graph} matchingIds={matchingIds} filtering={filtering} selection={selection}
+                              inspectedHeight={inspectorHeight} onSelect={setSelection} onPickEdge={pickEdge}
+                              onUpload={() => setUploadOpen(true)} onAnalyze={() => setAnalysisOpen(true)} />
+                          </Suspense>
+                          <div className="inspector-slot" ref={inspectorSlot}>
+                            <GraphInspector graph={graph} selection={selection} onClose={() => setSelection(null)}
+                              onCommit={commit} onRead={read} />
+                          </div>
+                        </div>
+                      </div>
+                      <div className={`split-row${rowDrag.dragging ? ' is-dragging' : ''}`} role="separator" tabIndex={0}
+                        aria-orientation="horizontal" aria-label="调整画布与对账单的高度" aria-valuenow={Math.round(canvasRatio)}
+                        onPointerDown={rowDrag.start} onKeyDown={onRowKey} />
+                      <div className="ledger-pane">
+                        <div className="pane-head">
+                          <span className="pane-title">分歧诊断与对账单</span>
+                          <span className="pane-meta">
+                            <span className="num">{tensions.length}</span> 组对账
+                            {fadedTensions > 0 && <> · <span className="num">{fadedTensions}</span> 组已淡出</>}
+                          </span>
+                        </div>
+                        <div className="ledger-body">
+                          <TensionLedger tensions={tensions} matchingIds={matchingIds} filtering={filtering} onRead={read} />
+                        </div>
+                      </div>
+                    </div>
+                  )
+              : (
+                <LibraryView papers={papers} loading={papersLoading} error={papersError} graph={graph} filtering={filtering}
+                  matchingIds={matchingIds} onReload={() => void reloadPapers()} onRefreshGraph={() => void reloadGraph()}
+                  onRead={read} onUpload={() => setUploadOpen(true)} onNewPaper={() => setPaperOpen(true)}
+                  onPaperDeleted={id => { setTarget(current => current?.paperId === id ? null : current); reloadAll() }}
+                  onError={(title, detail) => toast({ kind: 'error', title, detail })}
+                  onNotice={(title, detail) => toast({ kind: 'success', title, detail })} />
+              )}
+          </div>
         </section>
+        {readerOpen && (
+          <div className={`split-col${colDrag.dragging ? ' is-dragging' : ''}`} role="separator" tabIndex={0}
+            aria-orientation="vertical" aria-label="调整原文阅读器宽度" aria-valuenow={Math.round(readerWidth ?? window.innerWidth * 0.42)}
+            onPointerDown={colDrag.start} onKeyDown={onColKey} />
+        )}
+        <PdfReader target={target} open={readerOpen} onToggle={() => setReaderOpen(!readerOpen)} width={readerWidth} />
+      </div>
+
+      {uploadOpen && <UploadDialog workspaceId={workspace.id} onClose={() => setUploadOpen(false)} onUploaded={reloadAll} />}
+      {paperOpen && <PaperDialog workspaceId={workspace.id} onClose={() => setPaperOpen(false)} onCreated={reloadAll} />}
+      {analysisOpen && <AnalysisDrawer papers={papers} task={task} onClose={() => setAnalysisOpen(false)} />}
+      {gapRequest && (
+        <GapCardDrawer workspaceId={workspace.id} cards={cards} listError={cardsError} reload={() => void reloadCards()}
+          selectedScopes={selectedScopes} initialScopes={gapRequest.scopes} onSaved={upsert} onDeleted={remove}
+          onClose={() => setGapRequest(null)} />
       )}
-      {spans !== null && <section className="spans" aria-label="原文段落">
-        {spans.length === 0 ? <>
-          <p className="hint">未提取到可选中文本（可能为扫描版 PDF），标记为待核查</p>
-          <button className="secondary" onClick={() => onRead({ paperId: paper.id, title: paper.title, pageNumber: 1, bboxes: [] })}>打开 PDF</button>
-        </> : <ul>{spans.map(span => (
-          <li key={span.id}><button className="span-link" onClick={() => onRead({
-            paperId: paper.id, title: paper.title, pageNumber: span.pageNumber, bboxes: span.bboxes,
-          })}>
-            <strong>p.{span.pageNumber}</strong> {span.text.slice(0, 100)}{span.text.length > 100 ? '…' : ''}
-          </button></li>
-        ))}</ul>}
-      </section>}
-    </article>
+    </>
   )
 }
 
-function WorkspacePapers({ workspace, onRead, onPaperDeleted }: {
-  workspace: Workspace
-  onRead: (target: ReadingTarget | null) => void
-  onPaperDeleted: (id: number) => void
-}) {
-  const [papers, setPapers] = useState<Paper[]>([])
-  const [revision, setRevision] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [graph, setGraph] = useState<GraphState | null>(null)
-  const [graphError, setGraphError] = useState('')
-  const [selection, setSelection] = useState<GraphSelection>(null)
-  const graphRequest = useRef(0)
-  const [selectedScopes, setSelectedScopes] = useState<string[]>([])
-  const [cards, setCards] = useState<GapCard[] | null>(null)
-  const [cardsError, setCardsError] = useState('')
-  const [cardsRevision, setCardsRevision] = useState(0)
-  const [drawer, setDrawer] = useState<{ initialScopes: string[] | null } | null>(null)
+function Studio() {
+  const toast = useToast()
+  const { workspaces, loading, error, reload, create, reset } = useWorkspaces()
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [resetCount, setResetCount] = useState(0)
+  const [newOpen, setNewOpen] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
+  const workspace = workspaces.find(item => item.id === selectedId) ?? workspaces[0] ?? null
 
+  // 课题列表在后台刷新时保持当前选择；列表为空时回落到第一个。
   useEffect(() => {
-    let active = true
-    setCardsError('')
-    listCards(workspace.id).then(list => { if (active) setCards(list) })
-      .catch(cause => { if (active) setCardsError(errorMessage(cause)) })
-    return () => { active = false }
-  }, [workspace.id, cardsRevision])
+    if (workspace && workspace.id !== selectedId) setSelectedId(workspace.id)
+  }, [workspace, selectedId])
 
-  const acceptGraph = useCallback((next: GraphState) => {
-    graphRequest.current++
-    setGraphError('')
-    setGraph(next)
-    setSelectedScopes(tags => tags.filter(tag => next.availableScopeTags.includes(tag)))
-    setSelection(picked => {
-      if (picked?.kind === 'node' && !next.nodes.some(n => n.id === picked.id)) return null
-      if (picked?.kind === 'edge' && !next.edges.some(e => e.claimId === picked.id)) return null
-      return picked
-    })
-  }, [])
-
-  const refreshGraph = useCallback(async () => {
-    const request = ++graphRequest.current
-    setGraphError('')
-    try {
-      const next = await getGraph(workspace.id)
-      if (request === graphRequest.current) acceptGraph(next)
-    } catch (cause) {
-      if (request === graphRequest.current) setGraphError(errorMessage(cause))
-    }
-  }, [workspace.id, acceptGraph])
-
-  const refresh = useCallback(() => {
-    setLoading(true)
-    setError('')
-    setRevision(value => value + 1)
-    void refreshGraph()
-  }, [refreshGraph])
-
-  useEffect(() => {
-    void refreshGraph()
-    return () => { graphRequest.current++ }
-  }, [refreshGraph])
-
-  const matchingIds = new Set(graph?.edges
-    .filter(claim => selectedScopes.every(tag => claim.scopeList.includes(tag)))
-    .map(claim => claim.claimId))
-
-  function readEdge(edge: GraphEdge) {
-    setSelection({ kind: 'edge', id: edge.claimId })
-    onRead(edge.paperHasPdf && edge.evidencePageNumber && edge.evidenceBboxes?.length ? {
-      paperId: edge.paperId, title: edge.paperTitle, pageNumber: edge.evidencePageNumber, bboxes: edge.evidenceBboxes,
-    } : null)
+  async function createWorkspace(name: string, description: string) {
+    const created = await create(name, description)
+    setSelectedId(created.id)
+    toast({ kind: 'success', title: `已创建课题「${created.name}」` })
   }
 
-  useEffect(() => {
-    // 切换课题或再次刷新后，忽略旧请求的结果。
-    let current = true
-    async function load() {
-      try {
-        const list = await getPapers(workspace.id)
-        if (current) setPapers(list)
-      } catch (cause) {
-        if (current) setError(errorMessage(cause))
-      } finally {
-        if (current) setLoading(false)
-      }
-    }
-    void load()
-    return () => { current = false }
-  }, [workspace.id, revision])
+  async function resetWorkspace() {
+    if (!workspace) return
+    await reset(workspace.id)
+    setResetCount(n => n + 1)
+    toast({ kind: 'success', title: '内置课题已重置' })
+  }
+
+  if (!workspace) {
+    return (
+      <div className="app is-boot">
+        <TopBar workspace={null} workspaces={workspaces} onSelect={item => setSelectedId(item.id)}
+          onNewWorkspace={() => setNewOpen(true)} onResetWorkspace={() => setResetOpen(true)}
+          onUpload={() => {}} onAnalyze={() => {}} onGapCards={() => {}} cardCount={null}
+          undoCount={0} undoBusy={false} onUndo={() => {}} logs={[]} />
+        <div className="boot">
+          {loading
+            ? <p role="status">正在加载课题…</p>
+            : error
+              ? (
+                <>
+                  <h1>无法连接后端</h1>
+                  <p>{error}</p>
+                  <button className="btn btn-primary" onClick={() => void reload()}>重试</button>
+                </>
+              )
+              : (
+                <>
+                  <h1>还没有课题</h1>
+                  <p>新建一个课题，上传 PDF 并运行 AI 解析，即可生成实证关系图谱与分歧对账单。</p>
+                  <button className="btn btn-primary" onClick={() => setNewOpen(true)}>新建课题</button>
+                </>
+              )}
+        </div>
+        {newOpen && <NewWorkspaceDialog onClose={() => setNewOpen(false)} onCreate={createWorkspace} />}
+      </div>
+    )
+  }
 
   return (
-    <section aria-label="课题论文">
-      <header>
-        <div><h1>{workspace.name}</h1>
-          {workspace.description && <p className="description">{workspace.description}</p>}
-        </div>
-        <button className="secondary" onClick={refresh} disabled={loading}>刷新论文列表</button>
-        <button className="secondary" aria-haspopup="dialog" onClick={() => setDrawer({ initialScopes: null })}>
-          开题研究问题卡 ({cards?.length ?? '…'})
-        </button>
-      </header>
-      {drawer && <GapCardDrawer workspaceId={workspace.id} cards={cards} listError={cardsError}
-        selectedScopes={selectedScopes} initialScopes={drawer.initialScopes} onClose={() => setDrawer(null)}
-        reload={() => setCardsRevision(n => n + 1)}
-        onSaved={saved => setCards(list => [saved, ...(list ?? []).filter(card => card.id !== saved.id)])}
-        onDeleted={id => setCards(list => list?.filter(card => card.id !== id) ?? null)} />}
-      {graphError && <p className="error" role="alert">图谱加载失败（{graphError}） <button className="secondary" onClick={refreshGraph}>重新加载图谱</button></p>}
-      {!graph && !graphError && <p role="status">正在加载关系图谱...</p>}
-      {graph && <>
-        <ScopeLensBar tags={graph.availableScopeTags} selectedScopes={selectedScopes} onChange={setSelectedScopes} />
-        <Suspense fallback={<p role="status">正在加载关系画布...</p>}>
-          <GraphCanvas graph={graph} matchingIds={matchingIds} selection={selection} onSelect={setSelection} onReadEdge={readEdge} />
-        </Suspense>
-        <CurationToolbar graph={graph} selection={selection} onSelect={setSelection} onCommit={acceptGraph} />
-        <ComparisonPanel analysis={{ ...graph, claims: graph.edges }} matchingIds={matchingIds} filtering={selectedScopes.length > 0}
-          onRead={onRead} onDraftGap={() => setDrawer({ initialScopes: selectedScopes })} />
-      </>}
-      <h2>课题论文</h2>
-      <div className="paper-entry">
-        <PdfUploadButton workspaceId={workspace.id} onUploaded={refresh} />
-        <PaperForm workspaceId={workspace.id} onCreated={refresh} />
-      </div>
-      <AiAnalysisPanel workspaceId={workspace.id} onCompleted={refresh} />
-      {loading && <p role="status">正在加载论文列表...</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {!loading && !error && (papers.length === 0 ? <p>当前课题暂无论文</p> : (
-        <div className="papers" aria-label="论文列表">
-          {papers.map(paper => <PaperCard key={paper.id} paper={paper} onDeleted={() => { onPaperDeleted(paper.id); refresh() }}
-            claims={graph?.edges.filter(edge => edge.paperId === paper.id)} onRead={onRead}
-            matchingIds={selectedScopes.length ? matchingIds : null} onClaimAdded={refreshGraph} />)}
-        </div>
-      ))}
-    </section>
+    <div className="app">
+      <WorkspaceStudio key={`${workspace.id}:${resetCount}`} workspace={workspace} workspaces={workspaces}
+        onSelect={item => setSelectedId(item.id)} onNewWorkspace={() => setNewOpen(true)}
+        onResetWorkspace={() => setResetOpen(true)} />
+      {newOpen && <NewWorkspaceDialog onClose={() => setNewOpen(false)} onCreate={createWorkspace} />}
+      {resetOpen && (
+        <ConfirmResetDialog name={workspace.name} onClose={() => setResetOpen(false)} onConfirm={resetWorkspace} />
+      )}
+    </div>
   )
 }
 
 export default function App() {
-  const [workspace, setWorkspace] = useState<Workspace | null>(null)
-  const [resetCount, setResetCount] = useState(0)
-  const [target, setTarget] = useState<ReadingTarget | null>(null)
   return (
-    <main className="workbench">
-      <div className="research-column">
-        <WorkspaceBar selected={workspace} onSelect={next => {
-          if (workspace?.id !== next?.id) setTarget(null)
-          setWorkspace(next)
-        }} onReset={() => { setTarget(null); setResetCount(n => n + 1) }} />
-        {workspace && <WorkspacePapers key={`${workspace.id}-${resetCount}`} workspace={workspace}
-          onRead={setTarget}
-          onPaperDeleted={id => setTarget(current => current?.paperId === id ? null : current)} />}
-      </div>
-      <PdfViewer target={target} />
-    </main>
+    <ToastProvider>
+      <Studio />
+    </ToastProvider>
   )
 }

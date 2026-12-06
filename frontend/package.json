@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@xyflow/react": "^13.0.3",
+    "lucide-react": "^1.88.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
